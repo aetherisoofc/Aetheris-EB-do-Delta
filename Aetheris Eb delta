@@ -1,0 +1,2502 @@
+--[[
+    Aetheris EB do Delta PvP  ·  v1.4
+    Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja)
+
+    Sem dependências externas: toda a interface é feita com Instances.
+    Menu: tecla configurável na aba Info (padrão RightShift, PC) ou botão flutuante "A".
+
+    Organização do arquivo:
+        1. Serviços e proteção contra carga dupla
+        2. Configuração e paleta
+        3. Infraestrutura (conexões, GUI raiz)
+        4. Utilidades de jogo (inclui TeamCheck)
+        5. Módulo ESP
+        6. Módulo Aimbot
+        6b. Módulo Triggerbot
+        7. Módulo Hitbox
+        7b. Módulo Armas (sem recoil, munição infinita, auto recarregar)
+        7c. Módulo Loja (comprar/equipar)
+        7d. Gravador de remotes (para descobrir a compra)
+        8. Módulo Player
+        9. Descarregamento
+       10. Interface (hub: abas Info, Player e Combate)
+       11. Ligações finais
+
+    VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
+        Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
+        Shop.Handlers.Buy / Equip / Owns (NÃO DEFINIDOS: ver seção 7c).
+]]
+
+-- ═════════════════════ 1. SERVIÇOS E PROTEÇÃO CONTRA CARGA DUPLA ═════════════════════
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local CoreGui          = game:GetService("CoreGui")
+
+local okVim, VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end)
+if not okVim then
+    VirtualInputManager = nil
+end
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+    warn("[Aetheris EB] LocalPlayer indisponível: execute em um contexto de cliente.")
+    return
+end
+
+local Env = (type(getgenv) == "function" and getgenv()) or _G
+if type(Env.AetherisEB) == "table" and type(Env.AetherisEB.Unload) == "function" then
+    pcall(Env.AetherisEB.Unload)
+end
+
+local HUB_NAME      = "Aetheris EB do Delta PvP"
+local AIM_BIND_NAME = "AetherisEB_Aimbot"
+local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Info (PC)
+
+-- Lista exibida na aba Info. A mais nova vem primeiro e toda mudança no script entra aqui.
+-- A versão do hub é a da primeira entrada.
+local Updates = {
+    { version = "1.4", notes = {
+        "+ FOV no centro da tela e visível mesmo com o aimbot desligado",
+        "+ TeamCheck único: detecta o seu time ([CI] mira no exército; exército mira em [CI]); desligado, em todos",
+        "+ Menu \"Jogadores do aimbot\" com botão para atualizar a lista",
+        "+ Triggerbot com delay de 1 a 200 ms",
+        "+ Sem recoil, munição infinita e auto recarregar",
+        "+ Menu de armas: comprar/equipar (a compra depende de configuração, ver Loja)",
+        "+ ESP em menu de seleção e ESP Distância",
+        "+ Hitbox: formato (quadrado/bola) e local (corpo/cabeça) em menus de seleção",
+        "+ Gravador de remotes para descobrir a chamada de compra",
+        "- \"Ignorar aliados\" removido",
+    } },
+    { version = "1.3", notes = {
+        "+ Aba Info: FPS, ping, perfil, tipo de servidor, jogadores/limite e atualizações",
+        "+ Aba Player: Fly, WalkSpeed, força do pulo, gravidade, pulo infinito e Noclip",
+        "+ ESP Name",
+        "+ Tecla configurável para abrir/ocultar o menu (PC)",
+        "+ Uma paleta para todo o ESP, uma para o FOV e uma para a hitbox",
+        "+ Abas reorganizadas: Info, Player e Combate",
+        "- Botão X removido: use Ocultar menu ou Descarregar menu",
+        "- Paletas separadas por tipo de ESP removidas",
+    } },
+    { version = "1.2", notes = {
+        "+ Aimbot automático: mira em quem estiver dentro do círculo do FOV",
+        "+ ESP Esqueleto",
+        "+ Hitbox no corpo todo (sem a opção de cabeça)",
+        "+ Cores básicas no lugar da paleta completa",
+        "- Aimbot por botão direito removido",
+    } },
+    { version = "1.1", notes = {
+        "+ Todas as funções reunidas em uma única aba",
+        "+ ESP Box em formato de caixa ao redor do jogador",
+        "+ ESP Vida com barra ao lado do personagem e porcentagem",
+        "+ ESP Linhas",
+        "- Ignorar aliados removido do ESP",
+    } },
+    { version = "1.0", notes = {
+        "+ ESP: vida, box e chams",
+        "+ Aimbot com FOV de tamanho ajustável",
+        "+ Hitbox ajustável",
+        "+ Paleta de cores e hub com menu arrastável",
+    } },
+}
+local VERSION = Updates[1].version
+
+-- ═════════════════════════════ 2. CONFIGURAÇÃO E PALETA ═════════════════════════════
+
+local Config = {
+    Esp = {
+        Enabled     = false,
+        Box         = false,
+        Health      = false,
+        Chams       = false,
+        Lines       = false,
+        Skeleton    = false,
+        Name        = false,
+        Distance    = false,
+        MaxDistance = 1000,                    -- studs
+        -- Caixa 2D projetada na tela, medida em studs a partir do HumanoidRootPart.
+        -- Estimativas para avatares R6/R15 padrão; não foram medidas em jogo.
+        BoxTopStuds    = 2.6,
+        BoxBottomStuds = 3.1,
+        BoxAspect      = 0.6,                  -- largura / altura da caixa
+        LineThickness     = 2,                 -- pixels (linhas)
+        SkeletonThickness = 2,                 -- pixels (esqueleto)
+    },
+    Team = {
+        Enabled = false,               -- TeamCheck único (aimbot, triggerbot e hitbox): cidadão mira no exército; exército mira em cidadão
+    },
+    Aimbot = {
+        Enabled        = false,
+        ShowFov        = false,                 -- o círculo aparece mesmo com o aimbot desligado
+        FovRadius      = 150,                  -- pixels
+        Smoothing      = 0.55,                 -- 0 = instantâneo, 0.95 = muito suave (por quadro a 60 FPS)
+        TargetPart     = "Head",
+        Players        = {},                   -- [UserId] = true; vazio = qualquer jogador dos times marcados
+        Origin         = "Center",             -- "Center" (centro da tela) ou "Mouse"
+        -- Deslocamento do centro (pixels), caso a mira da arma não esteja exatamente no centro.
+        CenterOffset   = Vector2.new(0, 0),
+    },
+    Trigger = {
+        Enabled     = false,
+        DelayMs     = 50,                      -- 1 a 200 ms
+        Origin      = "Mouse",                 -- "Mouse" ou "Center"
+        MaxDistance = 1000,                    -- studs
+    },
+    Hitbox = {
+        Enabled      = false,
+        Size         = 6,                      -- studs
+        Transparency = 0.7,
+        Shape        = "Block",                -- "Block" (quadrado) ou "Ball" (bola)
+    },
+    Weapon = {
+        NoRecoil     = false,
+        InfiniteAmmo = false,
+        AutoReload   = false,
+        AmmoValue    = 999999,
+        -- Varredura das armas (Tools na mochila/personagem): valores numéricos, atributos e
+        -- tabelas de ModuleScripts cujo nome contém algum padrão abaixo. NÃO MEDIDO neste jogo:
+        -- se a arma guardar recoil/munição de outra forma, ajuste os padrões ou veja a receita no resumo.
+        ScanModules     = true,
+        RecoilPatterns  = { "recoil" },
+        AmmoPatterns    = { "ammo", "clip", "magazine" },
+        AmmoExclude     = { "pershot", "perclick", "cost", "type", "name", "damage" },
+        ReservePatterns = { "reserve", "total", "stored", "spare", "max" },
+        ReloadKey       = Enum.KeyCode.R,      -- SUPOSIÇÃO: tecla de recarregar do jogo
+        ReloadCooldown  = 0.35,                -- segundos entre tentativas
+    },
+    Shop = {
+        BuyTimeout = 5,                        -- segundos esperando a arma aparecer após a compra
+        -- Nomes alternativos da ferramenta (usados só para reconhecer a arma na mochila).
+        Aliases = { ["FACA"] = { "Knife" } },
+    },
+    Player = {
+        FlyEnabled       = false,
+        FlySpeed         = 60,                 -- studs/s
+        WalkSpeedEnabled = false,
+        WalkSpeed        = 32,
+        JumpEnabled      = false,
+        JumpPower        = 100,
+        GravityEnabled   = false,
+        Gravity          = 100,                -- studs/s²
+        InfiniteJump     = false,
+        Noclip           = false,
+    },
+}
+
+local BasicColors = {
+    { name = "Branco",   color = Color3.fromRGB(255, 255, 255) },
+    { name = "Vermelho", color = Color3.fromRGB(255, 60, 60) },
+    { name = "Azul",     color = Color3.fromRGB(60, 120, 255) },
+    { name = "Verde",    color = Color3.fromRGB(60, 220, 100) },
+    { name = "Preto",    color = Color3.fromRGB(0, 0, 0) },
+    { name = "Cinza",    color = Color3.fromRGB(140, 140, 150) },
+    { name = "Rosa",     color = Color3.fromRGB(255, 105, 180) },
+    { name = "Roxo",     color = Color3.fromRGB(150, 80, 255) },
+}
+
+local function basicColor(name)
+    for _, option in ipairs(BasicColors) do
+        if option.name == name then
+            return option.color
+        end
+    end
+end
+
+-- Cores escolhidas no menu (somente entre BasicColors).
+local Palette = {
+    Esp    = basicColor("Roxo"),        -- box, chams, linhas, esqueleto, nome e distância
+    Fov    = basicColor("Branco"),
+    Hitbox = basicColor("Vermelho"),
+    -- Fixas: a barra de vida vai de verde (cheia) a vermelho (vazia); destaque do menu.
+    HealthFull = Color3.fromRGB(70, 255, 120),
+    HealthLow  = Color3.fromRGB(255, 70, 70),
+    Accent     = Color3.fromRGB(122, 92, 255),
+}
+
+-- ═══════════════════════ 3. INFRAESTRUTURA (CONEXÕES, GUI RAIZ) ═══════════════════════
+
+local Connections = {}
+local function track(connection)
+    Connections[#Connections + 1] = connection
+    return connection
+end
+
+local function new(className, props)
+    local instance = Instance.new(className)
+    for key, value in pairs(props) do
+        if key ~= "Parent" then
+            instance[key] = value
+        end
+    end
+    if props.Parent then
+        instance.Parent = props.Parent
+    end
+    return instance
+end
+
+local function resolveGuiParent()
+    if type(gethui) == "function" then
+        local ok, container = pcall(gethui)
+        if ok and typeof(container) == "Instance" then
+            return container
+        end
+    end
+    local canUseCoreGui = pcall(function()
+        local probe = Instance.new("Folder")
+        probe.Parent = CoreGui
+        probe:Destroy()
+    end)
+    if canUseCoreGui then
+        return CoreGui
+    end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local GuiParent = resolveGuiParent()
+
+local function createScreenGui(name, displayOrder)
+    return new("ScreenGui", {
+        Name           = name,
+        ResetOnSpawn   = false,
+        IgnoreGuiInset = true,
+        DisplayOrder   = displayOrder,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        Parent         = GuiParent,
+    })
+end
+
+local OverlayGui = createScreenGui("AetherisEB_Overlay", 5)
+local MenuGui    = createScreenGui("AetherisEB_Menu", 10)
+local EspFolder  = new("Folder", { Name = "AetherisEB_ESP", Parent = GuiParent })
+
+local Main = nil   -- janela principal (criada na seção 10); usada para pausar o triggerbot com o menu aberto
+
+-- ═══════════════════════════════ 4. UTILIDADES DE JOGO ═══════════════════════════════
+
+-- Menu "Jogadores do aimbot": sem ninguém marcado vale qualquer jogador; com marcados, só eles.
+local function isAimPlayer(player)
+    if next(Config.Aimbot.Players) == nil then
+        return true
+    end
+    return Config.Aimbot.Players[player.UserId] == true
+end
+
+-- Lados do jogo, reconhecidos por Team.Name conter alguma tag (sem diferenciar maiúsculas).
+-- NÃO MEDIDO: confirme o nome real com print(game.Players.LocalPlayer.Team.Name) e ajuste se for diferente.
+local CITIZEN_TAGS = { "[ci]", "cidadão", "cidadao" }
+local ARMY_TAGS = {
+    "[eb]", "[of]", "[bac]", "[bpe]", "[bfe]", "[cie]", "[bip]", "[caat]", "[cigs]", "[rec mec]", "[cyber]", "[cm]",
+    "exército brasileiro", "exercito brasileiro", "oficiais",
+    "batalhão de ações de comandos", "batalhao de acoes de comandos",
+    "batalhão de polícia do exército", "batalhao de policia do exercito",
+    "batalhão de forças especiais", "batalhao de forcas especiais",
+    "centro de inteligência do exército", "centro de inteligencia do exercito",
+    "brigada de infantaria paraquedista",
+    "batalhão de infantaria de caatinga", "batalhao de infantaria de caatinga",
+    "centro de instrução de guerra na selva", "centro de instrucao de guerra na selva",
+    "regimento de cavalaria mecanizado",
+    "comando de defesa cibernética", "comando de defesa cibernetica",
+    "capelania militar",
+}
+
+local function matchesAnyTag(lowered, tags)
+    for _, tag in ipairs(tags) do
+        if string.find(lowered, tag, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- "Citizen" ([CI] Cidadão), "Army" (todos os outros times listados) ou nil (sem time / nome fora da lista).
+local SideCache = setmetatable({}, { __mode = "k" })
+
+local function teamSide(player)
+    local team = player.Team
+    if not team then
+        return nil
+    end
+    local name = team.Name
+    local cached = SideCache[team]
+    if cached and cached.name == name then
+        return cached.side
+    end
+    local lowered = string.lower(name)
+    local side = nil
+    if matchesAnyTag(lowered, CITIZEN_TAGS) then
+        side = "Citizen"
+    elseif matchesAnyTag(lowered, ARMY_TAGS) then
+        side = "Army"
+    end
+    SideCache[team] = { name = name, side = side }
+    return side
+end
+
+-- TeamCheck desligado: qualquer jogador exceto você.
+-- TeamCheck ligado: o script identifica o seu lado.
+--   Você é [CI] Cidadão: só mira no exército (ignora outros [CI]).
+--   Você é do exército (qualquer time listado): só mira em [CI] Cidadão (ignora todo o exército).
+--   Seu time não reconhecido: só ignora quem está no mesmo time que você.
+local function isValidTarget(player, teamCheck)
+    if player == LocalPlayer then
+        return false
+    end
+    if teamCheck then
+        local mySide = teamSide(LocalPlayer)
+        local theirSide = teamSide(player)
+        if mySide == "Citizen" then
+            return theirSide == "Army"
+        elseif mySide == "Army" then
+            return theirSide == "Citizen"
+        end
+        return LocalPlayer.Team == nil or player.Team ~= LocalPlayer.Team
+    end
+    return true
+end
+
+-- Retorna character, humanoid, root; ou nil se o jogador não estiver vivo e completo.
+local function getLiveCharacter(player)
+    local character = player.Character
+    if not character then
+        return nil
+    end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not root or not root:IsA("BasePart") or humanoid.Health <= 0 then
+        return nil
+    end
+    return character, humanoid, root
+end
+
+local function channel(value)
+    return math.floor(value * 255 + 0.5)
+end
+
+local function toHex(color)
+    return string.format("#%02X%02X%02X", channel(color.R), channel(color.G), channel(color.B))
+end
+
+-- ══════════════════════════════════ 5. MÓDULO ESP ══════════════════════════════════
+
+local Esp = { Entries = {} }
+
+local HEALTH_BAR_WIDTH = 4    -- pixels
+local HEALTH_BAR_GAP   = 6    -- pixels entre a barra e a caixa
+
+-- Ossos do esqueleto por nomes de partes do avatar R15/R6 padrão (não verificados neste jogo;
+-- partes ausentes são simplesmente puladas).
+local SKELETON_BONES_R15 = {
+    { "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+    { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+    { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+    { "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+    { "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+}
+local SKELETON_BONES_R6 = {
+    { "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
+    { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+}
+
+-- Posiciona um Frame (âncora central) como um segmento de reta entre dois pontos da tela.
+local function placeLine(frame, from, to, thickness, color)
+    local delta = to - from
+    local length = delta.Magnitude
+    if length < 1 or length > 100000 then
+        frame.Visible = false
+        return false
+    end
+    local middle = (from + to) / 2
+    frame.Position = UDim2.fromOffset(math.floor(middle.X + 0.5), math.floor(middle.Y + 0.5))
+    frame.Size = UDim2.fromOffset(math.floor(length + 0.5), math.max(1, math.floor(thickness + 0.5)))
+    frame.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+    frame.BackgroundColor3 = color
+    frame.Visible = true
+    return true
+end
+
+-- Camada de tela cheia onde ficam caixa, barra de vida, porcentagem e linhas.
+local EspLayer = new("Frame", {
+    Name = "EspLayer", Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1, BorderSizePixel = 0, Parent = OverlayGui,
+})
+
+local function createEspEntry()
+    local holder = new("Frame", {
+        Name = "AetherisESP", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = EspLayer,
+    })
+
+    -- Caixa: contorno preto por trás e traço colorido por cima.
+    local boxShadow = new("Frame", {
+        Name = "BoxShadow", BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1, Parent = holder,
+    })
+    new("UIStroke", {
+        Thickness = 3.5, Color = Color3.new(0, 0, 0), Transparency = 0.45,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, LineJoinMode = Enum.LineJoinMode.Miter, Parent = boxShadow,
+    })
+    local box = new("Frame", {
+        Name = "Box", BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2, Parent = holder,
+    })
+    local boxStroke = new("UIStroke", {
+        Thickness = 1.5, Color = Palette.Esp,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, LineJoinMode = Enum.LineJoinMode.Miter, Parent = box,
+    })
+
+    -- Barra de vida vertical ao lado esquerdo da caixa, com a porcentagem ao lado da barra.
+    local healthBack = new("Frame", {
+        Name = "HealthBack", BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35,
+        BorderSizePixel = 0, ZIndex = 2, Parent = holder,
+    })
+    new("UIStroke", {
+        Thickness = 1, Color = Color3.new(0, 0, 0), ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = healthBack,
+    })
+    local healthFill = new("Frame", {
+        Name = "HealthFill", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
+        Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 3, Parent = healthBack,
+    })
+    local healthText = new("TextLabel", {
+        Name = "HealthText", AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(44, 12),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11,
+        TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.3,
+        TextXAlignment = Enum.TextXAlignment.Right, Text = "", ZIndex = 3, Parent = holder,
+    })
+
+    local nameText = new("TextLabel", {
+        Name = "NameText", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(160, 14),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12,
+        TextColor3 = Palette.Esp, TextStrokeTransparency = 0.3, Text = "", ZIndex = 3, Parent = holder,
+    })
+
+    -- Distância: texto logo abaixo da caixa.
+    local distText = new("TextLabel", {
+        Name = "DistText", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(120, 14),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11,
+        TextColor3 = Palette.Esp, TextStrokeTransparency = 0.3, Text = "", ZIndex = 3, Parent = holder,
+    })
+
+    -- Linha (tracer): um Frame girado entre a base da tela e os pés do jogador.
+    local tracer = new("Frame", {
+        Name = "Tracer", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
+        ZIndex = 1, Visible = false, Parent = holder,
+    })
+
+    local skeleton = {}
+    for index = 1, #SKELETON_BONES_R15 do
+        skeleton[index] = new("Frame", {
+            Name = "Bone", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
+            ZIndex = 1, Visible = false, Parent = holder,
+        })
+    end
+
+    local highlight = new("Highlight", {
+        Name = "AetherisChams", DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+        FillTransparency = 0.5, OutlineTransparency = 0, Enabled = false, Parent = EspFolder,
+    })
+
+    return {
+        holder = holder, nameText = nameText, distText = distText, boxShadow = boxShadow, box = box,
+        boxStroke = boxStroke, healthBack = healthBack, healthFill = healthFill, healthText = healthText,
+        tracer = tracer, skeleton = skeleton, highlight = highlight, character = nil,
+    }
+end
+
+local function destroyEspEntry(entry)
+    pcall(function() entry.holder:Destroy() end)
+    pcall(function() entry.highlight:Destroy() end)
+end
+
+local function hideEspEntry(entry)
+    entry.holder.Visible = false
+    entry.highlight.Enabled = false
+end
+
+local function updateEspEntry(player, entry, camera)
+    local character, humanoid, root = getLiveCharacter(player)
+    if not character then
+        hideEspEntry(entry)
+        return
+    end
+
+    local distance = (root.Position - camera.CFrame.Position).Magnitude
+    if distance > Config.Esp.MaxDistance then
+        hideEspEntry(entry)
+        return
+    end
+
+    -- Chams
+    if entry.character ~= character then
+        entry.character = character
+        entry.highlight.Adornee = character
+    end
+    entry.highlight.Enabled = Config.Esp.Chams
+    entry.highlight.FillColor = Palette.Esp
+    entry.highlight.OutlineColor = Palette.Esp
+
+    -- Projeção da caixa: topo e pés do jogador, sempre na vertical do mundo.
+    local topPoint = camera:WorldToViewportPoint(root.Position + Vector3.new(0, Config.Esp.BoxTopStuds, 0))
+    local bottomPoint = camera:WorldToViewportPoint(root.Position - Vector3.new(0, Config.Esp.BoxBottomStuds, 0))
+    local viewportSize = camera.ViewportSize
+    local rawHeight = bottomPoint.Y - topPoint.Y
+    local projectable = topPoint.Z > 0 and bottomPoint.Z > 0
+        and rawHeight >= 2 and rawHeight <= viewportSize.Y * 4
+    if not projectable then
+        entry.holder.Visible = false
+        return
+    end
+    entry.holder.Visible = true
+
+    local boxHeight = math.floor(rawHeight + 0.5)
+    local boxWidth = math.floor(rawHeight * Config.Esp.BoxAspect + 0.5)
+    local centerX = (topPoint.X + bottomPoint.X) / 2
+    local boxLeft = math.floor(centerX - boxWidth / 2 + 0.5)
+    local boxTop = math.floor(topPoint.Y + 0.5)
+
+    -- ESP Box
+    local boxPosition = UDim2.fromOffset(boxLeft, boxTop)
+    local boxSize = UDim2.fromOffset(boxWidth, boxHeight)
+    entry.box.Visible = Config.Esp.Box
+    entry.boxShadow.Visible = Config.Esp.Box
+    entry.box.Position = boxPosition
+    entry.box.Size = boxSize
+    entry.boxShadow.Position = boxPosition
+    entry.boxShadow.Size = boxSize
+    entry.boxStroke.Color = Palette.Esp
+
+    -- ESP Name
+    entry.nameText.Visible = Config.Esp.Name
+    if Config.Esp.Name then
+        entry.nameText.Position = UDim2.fromOffset(math.floor(centerX + 0.5), boxTop - 6)
+        entry.nameText.TextColor3 = Palette.Esp
+        entry.nameText.Text = player.DisplayName
+    end
+
+    -- ESP Distância
+    entry.distText.Visible = Config.Esp.Distance
+    if Config.Esp.Distance then
+        entry.distText.Position = UDim2.fromOffset(math.floor(centerX + 0.5), boxTop + boxHeight + 2)
+        entry.distText.TextColor3 = Palette.Esp
+        entry.distText.Text = string.format("%d studs", math.floor(distance + 0.5))
+    end
+
+    -- ESP Vida
+    local ratio = humanoid.Health / math.max(humanoid.MaxHealth, 1)
+    if ratio ~= ratio then
+        ratio = 0
+    end
+    ratio = math.clamp(ratio, 0, 1)
+
+    local barLeft = boxLeft - HEALTH_BAR_GAP - HEALTH_BAR_WIDTH
+    entry.healthBack.Visible = Config.Esp.Health
+    entry.healthBack.Position = UDim2.fromOffset(barLeft, boxTop)
+    entry.healthBack.Size = UDim2.fromOffset(HEALTH_BAR_WIDTH, boxHeight)
+    entry.healthFill.Size = UDim2.fromScale(1, ratio)
+    entry.healthFill.BackgroundColor3 = Palette.HealthLow:Lerp(Palette.HealthFull, ratio)
+
+    -- A porcentagem acompanha o topo da barra preenchida; some quando a caixa fica pequena demais.
+    local textVisible = Config.Esp.Health and boxHeight >= 24
+    entry.healthText.Visible = textVisible
+    if textVisible then
+        local textY = math.clamp(boxTop + (1 - ratio) * boxHeight, boxTop + 6, boxTop + boxHeight - 6)
+        entry.healthText.Position = UDim2.fromOffset(barLeft - 4, math.floor(textY + 0.5))
+        entry.healthText.Text = string.format("%d%%", math.floor(ratio * 100 + 0.5))
+    end
+
+    -- ESP Linhas
+    if Config.Esp.Lines then
+        placeLine(entry.tracer, Vector2.new(viewportSize.X / 2, viewportSize.Y),
+            Vector2.new(centerX, bottomPoint.Y), Config.Esp.LineThickness, Palette.Esp)
+    else
+        entry.tracer.Visible = false
+    end
+
+    -- ESP Esqueleto
+    local bones = SKELETON_BONES_R6
+    if humanoid.RigType == Enum.HumanoidRigType.R15 then
+        bones = SKELETON_BONES_R15
+    end
+    for index, line in ipairs(entry.skeleton) do
+        local drawn = false
+        local bone = Config.Esp.Skeleton and bones[index]
+        if bone then
+            local partA = character:FindFirstChild(bone[1])
+            local partB = character:FindFirstChild(bone[2])
+            if partA and partB and partA:IsA("BasePart") and partB:IsA("BasePart") then
+                local pointA = camera:WorldToViewportPoint(partA.Position)
+                local pointB = camera:WorldToViewportPoint(partB.Position)
+                if pointA.Z > 0 and pointB.Z > 0 then
+                    drawn = placeLine(line, Vector2.new(pointA.X, pointA.Y), Vector2.new(pointB.X, pointB.Y),
+                        Config.Esp.SkeletonThickness, Palette.Esp)
+                end
+            end
+        end
+        if not drawn then
+            line.Visible = false
+        end
+    end
+end
+
+local function stepEsp()
+    if not Config.Esp.Enabled then
+        for _, entry in pairs(Esp.Entries) do
+            hideEspEntry(entry)
+        end
+        return
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local entry = Esp.Entries[player]
+            if not entry then
+                entry = createEspEntry()
+                Esp.Entries[player] = entry
+            end
+            updateEspEntry(player, entry, camera)
+        end
+    end
+end
+
+local function removeEspFor(player)
+    local entry = Esp.Entries[player]
+    if entry then
+        destroyEspEntry(entry)
+        Esp.Entries[player] = nil
+    end
+end
+
+-- ═════════════════════════════════ 6. MÓDULO AIMBOT ═════════════════════════════════
+
+local Aim = { WindowFocused = true }
+
+Aim.Circle = new("Frame", {
+    Name = "FovCircle", AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
+    Size = UDim2.fromOffset(Config.Aimbot.FovRadius * 2, Config.Aimbot.FovRadius * 2),
+    Parent = OverlayGui,
+})
+new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Aim.Circle })
+Aim.CircleStroke = new("UIStroke", {
+    Thickness = 1.5, Color = Palette.Fov,
+    ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Aim.Circle,
+})
+
+-- Origem da mira em coordenadas de viewport: centro da tela (mais o deslocamento) ou o mouse.
+local function getOrigin(camera, mode)
+    if mode == "Mouse" and UserInputService.MouseEnabled then
+        return UserInputService:GetMouseLocation()
+    end
+    return camera.ViewportSize / 2 + Config.Aimbot.CenterOffset
+end
+
+local function findAimTarget(camera, center)
+    local bestPart = nil
+    local bestDistance = math.huge   -- distância no mundo (studs) até a câmera
+    for _, player in ipairs(Players:GetPlayers()) do
+        if isValidTarget(player, Config.Team.Enabled) and isAimPlayer(player) then
+            local character, _, root = getLiveCharacter(player)
+            if character then
+                local part = character:FindFirstChild(Config.Aimbot.TargetPart) or root
+                if part:IsA("BasePart") then
+                    local screenPoint, onScreen = camera:WorldToViewportPoint(part.Position)
+                    if onScreen then
+                        local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+                        if screenDistance <= Config.Aimbot.FovRadius then
+                            local worldDistance = (part.Position - camera.CFrame.Position).Magnitude
+                            if worldDistance < bestDistance then
+                                bestPart = part
+                                bestDistance = worldDistance
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestPart
+end
+
+local function stepAimbot(deltaTime)
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+    local center = getOrigin(camera, Config.Aimbot.Origin)
+    local radius = Config.Aimbot.FovRadius
+
+    -- O círculo depende só de "Mostrar círculo do FOV", não de o aimbot estar ligado.
+    Aim.Circle.Visible = Config.Aimbot.ShowFov
+    Aim.Circle.Position = UDim2.fromOffset(center.X, center.Y)
+    Aim.Circle.Size = UDim2.fromOffset(radius * 2, radius * 2)
+    Aim.CircleStroke.Color = Palette.Fov
+
+    if not Config.Aimbot.Enabled or not Aim.WindowFocused then
+        return
+    end
+    if UserInputService:GetFocusedTextBox() then
+        return
+    end
+
+    local target = findAimTarget(camera, center)
+    if not target then
+        return
+    end
+
+    local alpha = 1 - (Config.Aimbot.Smoothing ^ (deltaTime * 60))
+    local goal = CFrame.lookAt(camera.CFrame.Position, target.Position)
+    camera.CFrame = camera.CFrame:Lerp(goal, alpha)
+end
+
+-- ═══════════════════════════════ 6b. MÓDULO TRIGGERBOT ═══════════════════════════════
+
+local Trigger = {
+    Pressed = false, TargetSince = nil, LastShot = 0, Position = Vector2.zero,
+    Params = RaycastParams.new(),
+}
+Trigger.Params.FilterType = Enum.RaycastFilterType.Exclude
+
+-- Usa as funções do executor quando existem; senão VirtualInputManager.
+local function sendMouseButton(isDown, position)
+    local executorFunction
+    if isDown then
+        executorFunction = mouse1press
+    else
+        executorFunction = mouse1release
+    end
+    if type(executorFunction) == "function" then
+        pcall(executorFunction)
+        return
+    end
+    if VirtualInputManager then
+        pcall(function()
+            VirtualInputManager:SendMouseButtonEvent(position.X, position.Y, 0, isDown, game, 0)
+        end)
+    end
+end
+
+local function releaseTrigger()
+    if Trigger.Pressed then
+        Trigger.Pressed = false
+        sendMouseButton(false, Trigger.Position)
+    end
+    Trigger.TargetSince = nil
+end
+
+local function playerFromHit(instance)
+    local node = instance
+    while node and node ~= workspace do
+        local player = Players:GetPlayerFromCharacter(node)
+        if player then
+            return player
+        end
+        node = node.Parent
+    end
+    return nil
+end
+
+local function stepTrigger()
+    -- O botão fica pressionado por um quadro e é solto no seguinte (um clique por tiro).
+    if Trigger.Pressed then
+        releaseTrigger()
+        return
+    end
+    local camera = workspace.CurrentCamera
+    if not Config.Trigger.Enabled or not camera or not Aim.WindowFocused
+        or (Main and Main.Visible) or UserInputService:GetFocusedTextBox() then
+        Trigger.TargetSince = nil
+        return
+    end
+
+    local origin = getOrigin(camera, Config.Trigger.Origin)
+    local ray = camera:ViewportPointToRay(origin.X, origin.Y)
+    local filter = {}
+    if LocalPlayer.Character then
+        filter[1] = LocalPlayer.Character
+    end
+    Trigger.Params.FilterDescendantsInstances = filter
+    local result = workspace:Raycast(ray.Origin, ray.Direction * Config.Trigger.MaxDistance, Trigger.Params)
+
+    local targetPlayer = result and playerFromHit(result.Instance)
+    if targetPlayer and isValidTarget(targetPlayer, Config.Team.Enabled) and getLiveCharacter(targetPlayer) then
+        local now = os.clock()
+        if not Trigger.TargetSince then
+            Trigger.TargetSince = now
+        end
+        local delay = Config.Trigger.DelayMs / 1000
+        if now - Trigger.TargetSince >= delay and now - Trigger.LastShot >= delay then
+            Trigger.LastShot = now
+            Trigger.Pressed = true
+            Trigger.Position = origin
+            sendMouseButton(true, origin)
+        end
+    else
+        Trigger.TargetSince = nil
+    end
+end
+
+-- ═════════════════════════════════ 7. MÓDULO HITBOX ═════════════════════════════════
+
+-- A hitbox é uma peça separada (Part) criada dentro do personagem alvo e posicionada sobre o tronco
+-- a cada quadro. As peças reais do personagem NÃO são alteradas: nada de tronco invisível, de roupa
+-- esticada nem de paralisia por aumentar peças da física. A peça é local (só você a vê) e tem
+-- CanQuery ligado, então raycasts locais (triggerbot, tiros calculados no cliente) a acertam.
+local Hitbox = {
+    Applied = {},                                      -- [Player] = { part = tronco, hitPart = Part }
+    LastError = setmetatable({}, { __mode = "k" }),
+}
+
+local function restoreHitbox(player)
+    local record = Hitbox.Applied[player]
+    if not record then
+        return
+    end
+    Hitbox.Applied[player] = nil
+    pcall(function() record.hitPart:Destroy() end)
+end
+
+local function restoreAllHitboxes()
+    for player in pairs(Hitbox.Applied) do
+        restoreHitbox(player)
+    end
+end
+
+-- Só escreve a propriedade se o valor mudou.
+local function setIfDifferent(part, property, value)
+    if part[property] ~= value then
+        part[property] = value
+    end
+end
+
+-- Tronco: UpperTorso no R15, Torso no R6.
+local function findHitboxPart(character)
+    return character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+end
+
+local function createHitPart(parent)
+    return new("Part", {
+        Name = "AetherisHitbox", Anchored = true, CanCollide = false, CanTouch = false, CanQuery = true,
+        Massless = true, CastShadow = false, Material = Enum.Material.SmoothPlastic,
+        TopSurface = Enum.SurfaceType.Smooth, BottomSurface = Enum.SurfaceType.Smooth, Parent = parent,
+    })
+end
+
+local function stepHitboxFor(player)
+    local wanted = nil
+    if Config.Hitbox.Enabled and isValidTarget(player, Config.Team.Enabled) then
+        local character = getLiveCharacter(player)
+        if character then
+            local part = findHitboxPart(character)
+            if part and part:IsA("BasePart") and part.Parent then
+                wanted = part
+            end
+        end
+    end
+
+    local record = Hitbox.Applied[player]
+    if record and (record.part ~= wanted or not record.hitPart.Parent) then
+        restoreHitbox(player)
+        record = nil
+    end
+    if not wanted then
+        return
+    end
+
+    if not record then
+        record = { part = wanted, hitPart = createHitPart(wanted.Parent) }
+        Hitbox.Applied[player] = record
+    end
+
+    local hitPart = record.hitPart
+    local size = Config.Hitbox.Size
+    setIfDifferent(hitPart, "Shape", Config.Hitbox.Shape == "Ball" and Enum.PartType.Ball or Enum.PartType.Block)
+    setIfDifferent(hitPart, "Size", Vector3.new(size, size, size))
+    setIfDifferent(hitPart, "Color", Palette.Hitbox)
+    setIfDifferent(hitPart, "Transparency", Config.Hitbox.Transparency)
+    hitPart.CFrame = wanted.CFrame
+end
+
+local function stepHitbox()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            -- Um personagem com problema não pode interromper o laço dos outros jogadores.
+            local ok, err = pcall(stepHitboxFor, player)
+            if not ok and Hitbox.LastError[player] ~= tostring(err) then
+                Hitbox.LastError[player] = tostring(err)
+                warn("[Aetheris HITBOX] erro em " .. player.Name .. ": " .. tostring(err))
+            end
+        end
+    end
+end
+
+-- Diagnóstico: imprime no console, por jogador, o que decide se a hitbox é aplicada.
+local function diagnosePlayers()
+    local camera = workspace.CurrentCamera
+    print(string.format("[Aetheris DIAG] TeamCheck=%s | meu time: %s | meu lado: %s | parte: tronco%s",
+        tostring(Config.Team.Enabled), tostring(LocalPlayer.Team and LocalPlayer.Team.Name),
+        tostring(teamSide(LocalPlayer)), ""))
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local character, _, root = getLiveCharacter(player)
+            local part = player.Character and findHitboxPart(player.Character)
+            local distance = "?"
+            if root and camera then
+                distance = tostring(math.floor((root.Position - camera.CFrame.Position).Magnitude + 0.5))
+            end
+            print(string.format(
+                "[Aetheris DIAG] %s | time: %s | lado: %s | alvo válido: %s | vivo: %s | parte: %s | dist: %s | hitbox aplicada: %s | último erro: %s",
+                player.Name, tostring(player.Team and player.Team.Name), tostring(teamSide(player)),
+                tostring(isValidTarget(player, Config.Team.Enabled)), tostring(character ~= nil),
+                part and part.ClassName or "não encontrada", distance, tostring(Hitbox.Applied[player] ~= nil),
+                tostring(Hitbox.LastError[player])))
+        end
+    end
+end
+
+-- ═══════════════ 7b. MÓDULO ARMAS (SEM RECOIL, MUNIÇÃO INFINITA, AUTO RECARREGAR) ═══════════════
+-- Varre as Tools do jogador (mochila e personagem) atrás de valores com nome parecido com recoil/munição:
+-- NumberValue/IntValue/Vector3Value, atributos e tabelas retornadas por ModuleScripts (via require).
+-- Guarda o valor original e devolve ao desligar. Só afeta o cliente: se o servidor controla a
+-- munição, ela continua valendo lá. Não verificado neste jogo.
+
+local Weapons = { Slots = setmetatable({}, { __mode = "k" }), LastReload = 0 }
+
+local MAX_SLOTS_PER_TOOL = 200
+local MAX_INSTANCES_PER_TOOL = 300
+local VALUE_CLASSES = { NumberValue = true, IntValue = true, Vector3Value = true }
+
+local function nameMatches(name, patterns)
+    local lowered = string.lower(name)
+    for _, pattern in ipairs(patterns) do
+        if string.find(lowered, pattern, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function classifyName(name, inheritedTag)
+    local tag = inheritedTag
+    if nameMatches(name, Config.Weapon.RecoilPatterns) then
+        tag = "recoil"
+    elseif nameMatches(name, Config.Weapon.AmmoPatterns) then
+        tag = "ammo"
+    end
+    if tag == "ammo" and nameMatches(name, Config.Weapon.AmmoExclude) then
+        tag = nil
+    end
+    return tag
+end
+
+local function addSlot(slots, tag, name, getter, setter)
+    if #slots >= MAX_SLOTS_PER_TOOL then
+        return
+    end
+    local ok, value = pcall(getter)
+    if not ok then
+        return
+    end
+    local kind = typeof(value)
+    if tag == "ammo" and kind ~= "number" then
+        return
+    end
+    if tag == "recoil" and kind ~= "number" and kind ~= "Vector3" and kind ~= "Vector2" then
+        return
+    end
+    slots[#slots + 1] = {
+        tag = tag, name = name, get = getter, set = setter, original = value, patched = false,
+        isMagazine = (tag == "ammo") and not nameMatches(name, Config.Weapon.ReservePatterns),
+    }
+end
+
+local function scanTable(slots, tbl, depth, inheritedTag, visited)
+    if depth > 3 or visited[tbl] or #slots >= MAX_SLOTS_PER_TOOL then
+        return
+    end
+    visited[tbl] = true
+    if type(table.isfrozen) == "function" and table.isfrozen(tbl) then
+        return
+    end
+    for key, value in pairs(tbl) do
+        if type(key) == "string" then
+            local tag = classifyName(key, inheritedTag)
+            if typeof(value) == "table" then
+                scanTable(slots, value, depth + 1, tag, visited)
+            elseif tag then
+                addSlot(slots, tag, key, function() return tbl[key] end, function(v) tbl[key] = v end)
+            end
+        end
+    end
+end
+
+local function scanInstance(slots, instance)
+    if VALUE_CLASSES[instance.ClassName] then
+        local tag = classifyName(instance.Name, nil)
+        if tag then
+            addSlot(slots, tag, instance.Name,
+                function() return instance.Value end, function(v) instance.Value = v end)
+        end
+    end
+    local okAttributes, attributes = pcall(function() return instance:GetAttributes() end)
+    if okAttributes then
+        for attributeName in pairs(attributes) do
+            local tag = classifyName(attributeName, nil)
+            if tag then
+                addSlot(slots, tag, attributeName,
+                    function() return instance:GetAttribute(attributeName) end,
+                    function(v) instance:SetAttribute(attributeName, v) end)
+            end
+        end
+    end
+    if Config.Weapon.ScanModules and instance.ClassName == "ModuleScript" then
+        local okRequire, result = pcall(require, instance)
+        if okRequire and type(result) == "table" then
+            scanTable(slots, result, 0, nil, {})
+        end
+    end
+end
+
+-- Retorna os slots da Tool, ou nil enquanto a varredura (assíncrona) não terminou.
+local function ensureSlots(tool)
+    local entry = Weapons.Slots[tool]
+    if entry ~= nil then
+        return entry or nil
+    end
+    Weapons.Slots[tool] = false
+    task.spawn(function()
+        local slots = {}
+        pcall(function()
+            scanInstance(slots, tool)
+            local count = 0
+            for _, descendant in ipairs(tool:GetDescendants()) do
+                count = count + 1
+                if count > MAX_INSTANCES_PER_TOOL then
+                    break
+                end
+                scanInstance(slots, descendant)
+            end
+        end)
+        Weapons.Slots[tool] = slots
+    end)
+    return nil
+end
+
+local function collectTools()
+    local tools = {}
+    local character = LocalPlayer.Character
+    if character then
+        for _, child in ipairs(character:GetChildren()) do
+            if child:IsA("Tool") then
+                tools[#tools + 1] = child
+            end
+        end
+    end
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if backpack then
+        for _, child in ipairs(backpack:GetChildren()) do
+            if child:IsA("Tool") then
+                tools[#tools + 1] = child
+            end
+        end
+    end
+    return tools
+end
+
+local function restoreWeapons()
+    for _, slots in pairs(Weapons.Slots) do
+        if slots then
+            for _, slot in ipairs(slots) do
+                if slot.patched then
+                    pcall(slot.set, slot.original)
+                    slot.patched = false
+                end
+            end
+        end
+    end
+end
+
+local function resetWeaponScan()
+    restoreWeapons()
+    Weapons.Slots = setmetatable({}, { __mode = "k" })
+end
+
+local function stepWeapons()
+    local wantRecoil = Config.Weapon.NoRecoil
+    local wantAmmo = Config.Weapon.InfiniteAmmo
+    if wantRecoil or wantAmmo or Config.Weapon.AutoReload then
+        for _, tool in ipairs(collectTools()) do
+            ensureSlots(tool)
+        end
+    end
+    for _, slots in pairs(Weapons.Slots) do
+        if slots then
+            for _, slot in ipairs(slots) do
+                local wanted = (slot.tag == "recoil" and wantRecoil) or (slot.tag == "ammo" and wantAmmo)
+                if wanted then
+                    local target = Config.Weapon.AmmoValue
+                    if slot.tag == "recoil" then
+                        local kind = typeof(slot.original)
+                        if kind == "Vector3" then
+                            target = Vector3.zero
+                        elseif kind == "Vector2" then
+                            target = Vector2.zero
+                        else
+                            target = 0
+                        end
+                    end
+                    local ok, current = pcall(slot.get)
+                    if ok and current ~= target then
+                        pcall(slot.set, target)
+                    end
+                    slot.patched = true
+                elseif slot.patched then
+                    pcall(slot.set, slot.original)
+                    slot.patched = false
+                end
+            end
+        end
+    end
+end
+
+local function pressReloadKey()
+    if not VirtualInputManager then
+        return
+    end
+    local key = Config.Weapon.ReloadKey
+    pcall(function() VirtualInputManager:SendKeyEvent(true, key, false, game) end)
+    task.delay(0.05, function()
+        pcall(function() VirtualInputManager:SendKeyEvent(false, key, false, game) end)
+    end)
+end
+
+-- Recarrega quando o valor do pente (slot de munição que não é reserva/máximo) chega a 0.
+local function stepAutoReload()
+    if not Config.Weapon.AutoReload or not Aim.WindowFocused then
+        return
+    end
+    if UserInputService:GetFocusedTextBox() then
+        return
+    end
+    local character = LocalPlayer.Character
+    local tool = character and character:FindFirstChildOfClass("Tool")
+    local slots = tool and Weapons.Slots[tool]
+    if not slots then
+        return
+    end
+    local now = os.clock()
+    if now - Weapons.LastReload < Config.Weapon.ReloadCooldown then
+        return
+    end
+    for _, slot in ipairs(slots) do
+        if slot.isMagazine then
+            local ok, value = pcall(slot.get)
+            if ok and type(value) == "number" and value <= 0 then
+                Weapons.LastReload = now
+                pressReloadKey()
+                return
+            end
+        end
+    end
+end
+
+-- ═════════════════════════════ 7c. MÓDULO LOJA (COMPRAR/EQUIPAR) ═════════════════════════════
+
+local WEAPON_LIST = {
+    "AK-47", "FAMAS", "G36C", "HK418", "M18", "M4A1", "MP40", "MP5", "P90", "REMINGTON 870",
+    "SKS", "SAIGA-12", "BERETTA", "DEAGLE", "G19", "REVOLVER", "SAWED-OFF", "FACA",
+}
+
+local Shop = {
+    Busy = false,
+    StatusLabel = nil,
+    -- NÃO DEFINIDO: a compra (e, em inventários que não usam Tools, o equipar e a checagem de posse)
+    -- depende dos remotes/funções do jogo, que ainda não foram medidos. Preencha com o que o
+    -- Gravador de remotes mostrar ao comprar uma arma manualmente. Formato:
+    --     Shop.Handlers.Buy   = function(weaponName) <chamar o remote de compra com os argumentos reais> end
+    --     Shop.Handlers.Equip = function(weaponName, tool) <opcional; sem isso usa Humanoid:EquipTool> end
+    --     Shop.Handlers.Owns  = function(weaponName) return <true/false> end  -- opcional; evita recomprar
+    Handlers = { Buy = nil, Equip = nil, Owns = nil },
+}
+
+local function setShopStatus(text)
+    if Shop.StatusLabel and Shop.StatusLabel.Parent then
+        Shop.StatusLabel.Text = text
+    end
+end
+
+local function normalizeName(text)
+    return (string.lower(text):gsub("[^%w]", ""))
+end
+
+local function findOwnedTool(weapon)
+    local wanted = { [normalizeName(weapon)] = true }
+    for _, alias in ipairs(Config.Shop.Aliases[weapon] or {}) do
+        wanted[normalizeName(alias)] = true
+    end
+    local containers = {}
+    if LocalPlayer.Character then
+        containers[#containers + 1] = LocalPlayer.Character
+    end
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if backpack then
+        containers[#containers + 1] = backpack
+    end
+    for _, container in ipairs(containers) do
+        for _, child in ipairs(container:GetChildren()) do
+            if child:IsA("Tool") and wanted[normalizeName(child.Name)] then
+                return child
+            end
+        end
+    end
+    return nil
+end
+
+local function ownsWeapon(weapon)
+    if Shop.Handlers.Owns then
+        local ok, result = pcall(Shop.Handlers.Owns, weapon)
+        return ok and result == true
+    end
+    return findOwnedTool(weapon) ~= nil
+end
+
+local function equipOrBuy(weapon)
+    if Shop.Busy then
+        return
+    end
+    Shop.Busy = true
+    task.spawn(function()
+        local ok, err = pcall(function()
+            if not ownsWeapon(weapon) then
+                if not Shop.Handlers.Buy then
+                    setShopStatus("Compra não configurada (Shop.Handlers.Buy). Use o Gravador de remotes.")
+                    return
+                end
+                setShopStatus("Comprando " .. weapon .. "...")
+                local okBuy, buyError = pcall(Shop.Handlers.Buy, weapon)
+                if not okBuy then
+                    setShopStatus("Falha na compra: " .. tostring(buyError))
+                    return
+                end
+                local deadline = os.clock() + Config.Shop.BuyTimeout
+                repeat
+                    task.wait(0.1)
+                until ownsWeapon(weapon) or os.clock() > deadline
+                if not ownsWeapon(weapon) then
+                    setShopStatus("Compra enviada, mas a arma não apareceu em " .. Config.Shop.BuyTimeout .. " s.")
+                    return
+                end
+            end
+
+            local tool = findOwnedTool(weapon)
+            if Shop.Handlers.Equip then
+                local okEquip, equipError = pcall(Shop.Handlers.Equip, weapon, tool)
+                setShopStatus(okEquip and ("Equipada: " .. weapon) or ("Falha ao equipar: " .. tostring(equipError)))
+                return
+            end
+            if not tool then
+                setShopStatus("Arma não encontrada como Tool; configure Shop.Handlers.Equip.")
+                return
+            end
+            local _, humanoid = getLiveCharacter(LocalPlayer)
+            if not humanoid then
+                setShopStatus("Personagem indisponível (morto ou carregando).")
+                return
+            end
+            if tool.Parent == LocalPlayer.Character then
+                setShopStatus("Já equipada: " .. weapon)
+                return
+            end
+            humanoid:EquipTool(tool)
+            setShopStatus("Equipada: " .. weapon)
+        end)
+        if not ok then
+            setShopStatus("Erro: " .. tostring(err))
+        end
+        Shop.Busy = false
+    end)
+end
+
+-- ═════════════════════════ 7d. GRAVADOR DE REMOTES (DESCOBRIR A COMPRA) ═════════════════════════
+-- Com o gravador ligado, compre/equipe uma arma manualmente: cada FireServer/InvokeServer é
+-- impresso no console com caminho e argumentos. Use isso para preencher Shop.Handlers.
+-- O hook de __namecall não pode ser removido com segurança: ao descarregar, ele permanece
+-- instalado como passagem direta (sem registrar nada).
+
+local Recorder = { Enabled = false, Busy = false, Installed = false, Log = {} }
+
+local function describeValue(value, depth)
+    local kind = typeof(value)
+    if kind == "string" then
+        return string.format("%q", value)
+    elseif kind == "Instance" then
+        return "<" .. value:GetFullName() .. ">"
+    elseif kind == "table" then
+        if depth >= 2 then
+            return "{...}"
+        end
+        local parts, count = {}, 0
+        for key, item in pairs(value) do
+            count = count + 1
+            if count > 8 then
+                parts[#parts + 1] = "..."
+                break
+            end
+            parts[#parts + 1] = "[" .. describeValue(key, depth + 1) .. "]=" .. describeValue(item, depth + 1)
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    end
+    return tostring(value)
+end
+
+local function logRemoteCall(remote, method, ...)
+    local arguments = {}
+    for index = 1, select("#", ...) do
+        arguments[index] = describeValue((select(index, ...)), 0)
+    end
+    local line = string.format("[Aetheris REC] %s:%s(%s)", remote:GetFullName(), method, table.concat(arguments, ", "))
+    Recorder.Log[#Recorder.Log + 1] = line
+    if #Recorder.Log > 50 then
+        table.remove(Recorder.Log, 1)
+    end
+    print(line)
+end
+
+local function installRecorder()
+    if Recorder.Installed then
+        return true
+    end
+    if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function"
+        or type(newcclosure) ~= "function" then
+        return false
+    end
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if Recorder.Enabled and not Recorder.Busy then
+            local method = getnamecallmethod()
+            if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance"
+                and (self.ClassName == "RemoteEvent" or self.ClassName == "RemoteFunction") then
+                Recorder.Busy = true
+                pcall(logRemoteCall, self, method, ...)
+                Recorder.Busy = false
+                if type(setnamecallmethod) == "function" then
+                    setnamecallmethod(method)
+                end
+            end
+        end
+        return oldNamecall(self, ...)
+    end))
+    Recorder.Installed = true
+    return true
+end
+
+-- ═════════════════════════════════ 8. MÓDULO PLAYER ═════════════════════════════════
+
+local Movement = {
+    Humanoid = nil,
+    OriginalWalkSpeed = nil, WalkApplied = false,
+    OriginalJumpPower = nil, OriginalUseJumpPower = nil, JumpApplied = false,
+    OriginalGravity = nil, GravityApplied = false,
+    FlyRoot = nil, FlyAttachment = nil, FlyVelocity = nil,
+    NoclipOriginals = setmetatable({}, { __mode = "k" }),
+}
+
+-- WalkSpeed e força do pulo: guarda o valor original ao ligar e devolve ao desligar.
+local function applyHumanoidSettings(humanoid)
+    if Movement.Humanoid ~= humanoid then
+        Movement.Humanoid = humanoid
+        Movement.WalkApplied = false
+        Movement.JumpApplied = false
+    end
+
+    if Config.Player.WalkSpeedEnabled then
+        if not Movement.WalkApplied then
+            Movement.OriginalWalkSpeed = humanoid.WalkSpeed
+            Movement.WalkApplied = true
+        end
+        humanoid.WalkSpeed = Config.Player.WalkSpeed
+    elseif Movement.WalkApplied then
+        humanoid.WalkSpeed = Movement.OriginalWalkSpeed
+        Movement.WalkApplied = false
+    end
+
+    if Config.Player.JumpEnabled then
+        if not Movement.JumpApplied then
+            Movement.OriginalJumpPower = humanoid.JumpPower
+            Movement.OriginalUseJumpPower = humanoid.UseJumpPower
+            Movement.JumpApplied = true
+        end
+        humanoid.UseJumpPower = true
+        humanoid.JumpPower = Config.Player.JumpPower
+    elseif Movement.JumpApplied then
+        humanoid.JumpPower = Movement.OriginalJumpPower
+        humanoid.UseJumpPower = Movement.OriginalUseJumpPower
+        Movement.JumpApplied = false
+    end
+end
+
+local function applyGravity()
+    if Config.Player.GravityEnabled then
+        if not Movement.GravityApplied then
+            Movement.OriginalGravity = workspace.Gravity
+            Movement.GravityApplied = true
+        end
+        workspace.Gravity = Config.Player.Gravity
+    elseif Movement.GravityApplied then
+        workspace.Gravity = Movement.OriginalGravity
+        Movement.GravityApplied = false
+    end
+end
+
+local function stopFly()
+    if Movement.FlyVelocity then
+        Movement.FlyVelocity:Destroy()
+        Movement.FlyVelocity = nil
+    end
+    if Movement.FlyAttachment then
+        Movement.FlyAttachment:Destroy()
+        Movement.FlyAttachment = nil
+    end
+    Movement.FlyRoot = nil
+end
+
+-- Fly: LinearVelocity no HumanoidRootPart. O direcional (MoveDirection) é lido em relação à câmera,
+-- então funciona com teclado e com o direcional do celular; Espaço sobe e Ctrl esquerdo desce (PC).
+local function stepFly(root, humanoid)
+    local camera = workspace.CurrentCamera
+    if not Config.Player.FlyEnabled or not root or not camera then
+        stopFly()
+        return
+    end
+
+    if Movement.FlyRoot ~= root or not Movement.FlyVelocity or not Movement.FlyVelocity.Parent then
+        stopFly()
+        local attachment = new("Attachment", { Name = "AetherisFlyAttachment", Parent = root })
+        local velocity = new("LinearVelocity", {
+            Name = "AetherisFly", Attachment0 = attachment, MaxForce = 1e9,
+            VelocityConstraintMode = Enum.VelocityConstraintMode.Vector,
+            RelativeTo = Enum.ActuatorRelativeTo.World,
+            VectorVelocity = Vector3.zero, Parent = root,
+        })
+        Movement.FlyRoot = root
+        Movement.FlyAttachment = attachment
+        Movement.FlyVelocity = velocity
+    end
+
+    local cframe = camera.CFrame
+    local localMove = cframe:VectorToObjectSpace(humanoid.MoveDirection)
+    local direction = cframe.RightVector * localMove.X + cframe.LookVector * -localMove.Z
+    if direction.Magnitude > 0.001 then
+        direction = direction.Unit
+    end
+    if not UserInputService:GetFocusedTextBox() then
+        local vertical = 0
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            vertical = vertical + 1
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+            vertical = vertical - 1
+        end
+        direction = direction + Vector3.new(0, vertical, 0)
+    end
+    if direction.Magnitude > 1 then
+        direction = direction.Unit
+    end
+    Movement.FlyVelocity.VectorVelocity = direction * Config.Player.FlySpeed
+end
+
+local function restoreNoclip()
+    for part, original in pairs(Movement.NoclipOriginals) do
+        if part.Parent then
+            part.CanCollide = original
+        end
+        Movement.NoclipOriginals[part] = nil
+    end
+end
+
+local function stepNoclip()
+    if not Config.Player.Noclip then
+        if next(Movement.NoclipOriginals) ~= nil then
+            restoreNoclip()
+        end
+        return
+    end
+    local character = LocalPlayer.Character
+    if not character then
+        return
+    end
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if Movement.NoclipOriginals[part] == nil then
+                Movement.NoclipOriginals[part] = part.CanCollide
+            end
+            part.CanCollide = false
+        end
+    end
+end
+
+local function onJumpRequest()
+    if not Config.Player.InfiniteJump then
+        return
+    end
+    local _, humanoid = getLiveCharacter(LocalPlayer)
+    if humanoid then
+        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end
+
+local function stepPlayer()
+    applyGravity()
+    local character, humanoid, root = getLiveCharacter(LocalPlayer)
+    if not character then
+        stopFly()
+        return
+    end
+    applyHumanoidSettings(humanoid)
+    stepFly(root, humanoid)
+end
+
+local function restoreMovement()
+    stopFly()
+    restoreNoclip()
+    if Movement.GravityApplied then
+        workspace.Gravity = Movement.OriginalGravity
+        Movement.GravityApplied = false
+    end
+    local humanoid = Movement.Humanoid
+    if humanoid and humanoid.Parent then
+        if Movement.WalkApplied then
+            humanoid.WalkSpeed = Movement.OriginalWalkSpeed
+            Movement.WalkApplied = false
+        end
+        if Movement.JumpApplied then
+            humanoid.JumpPower = Movement.OriginalJumpPower
+            humanoid.UseJumpPower = Movement.OriginalUseJumpPower
+            Movement.JumpApplied = false
+        end
+    end
+end
+
+-- ═══════════════════════════════════ 9. DESCARREGAMENTO ═══════════════════════════════════
+
+local Unloaded = false
+local Api = { Name = HUB_NAME, Version = VERSION, Config = Config, Palette = Palette, Shop = Shop }
+
+local function unload()
+    if Unloaded then
+        return
+    end
+    Unloaded = true
+    pcall(function() RunService:UnbindFromRenderStep(AIM_BIND_NAME) end)
+    for _, connection in ipairs(Connections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(Connections)
+    Recorder.Enabled = false
+    releaseTrigger()
+    restoreWeapons()
+    restoreAllHitboxes()
+    restoreMovement()
+    for player in pairs(Esp.Entries) do
+        removeEspFor(player)
+    end
+    pcall(function() EspFolder:Destroy() end)
+    pcall(function() OverlayGui:Destroy() end)
+    pcall(function() MenuGui:Destroy() end)
+    if Env.AetherisEB == Api then
+        Env.AetherisEB = nil
+    end
+end
+Api.Unload = unload
+Env.AetherisEB = Api
+
+-- ═══════════════════════════════ 10. INTERFACE (HUB) ═══════════════════════════════
+
+local Theme = {
+    Background = Color3.fromRGB(14, 14, 20),
+    Panel      = Color3.fromRGB(21, 21, 30),
+    Element    = Color3.fromRGB(31, 31, 44),
+    ElementHi  = Color3.fromRGB(44, 44, 60),
+    Text       = Color3.fromRGB(236, 236, 246),
+    SubText    = Color3.fromRGB(150, 150, 172),
+    Stroke     = Color3.fromRGB(54, 54, 74),
+    Danger     = Color3.fromRGB(220, 70, 80),
+}
+local FontBold   = Enum.Font.GothamBold
+local FontMedium = Enum.Font.GothamMedium
+
+-- Elementos que dependem da cor de destaque registram aqui uma função de repintura.
+local AccentRefreshers = {}
+local function onAccent(refresh)
+    AccentRefreshers[#AccentRefreshers + 1] = refresh
+    refresh()
+end
+
+local layoutCounter = 0
+local function nextOrder()
+    layoutCounter = layoutCounter + 1
+    return layoutCounter
+end
+
+local function addCorner(parent, radius)
+    return new("UICorner", { CornerRadius = UDim.new(0, radius), Parent = parent })
+end
+
+local function makeLabel(parent, text, props)
+    local label = new("TextLabel", {
+        BackgroundTransparency = 1, Text = text, Font = FontMedium, TextSize = 13,
+        TextColor3 = Theme.Text, TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent,
+    })
+    for key, value in pairs(props or {}) do
+        label[key] = value
+    end
+    return label
+end
+
+local function makeRow(page, height)
+    local row = new("Frame", {
+        Size = UDim2.new(1, 0, 0, height), BackgroundColor3 = Theme.Element,
+        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
+    })
+    addCorner(row, 8)
+    return row
+end
+
+-- Arrasto por mouse ou toque. Retorna uma função que diz se o último gesto foi um arrasto.
+local function makeDraggable(handle, target)
+    local dragging, dragStart, startPosition, moved = false, nil, nil, false
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            moved = false
+            dragStart = input.Position
+            startPosition = target.Position
+        end
+    end)
+    track(UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 5 then
+                moved = true
+            end
+            target.Position = UDim2.new(
+                startPosition.X.Scale, startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+            )
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+    return function()
+        return moved
+    end
+end
+
+-- Janela principal -------------------------------------------------------------
+
+local viewport = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(800, 600)
+local windowWidth  = math.max(300, math.min(560, viewport.X - 24))
+local windowHeight = math.max(260, math.min(360, viewport.Y - 24))
+local TOPBAR_HEIGHT, SIDEBAR_WIDTH = 44, 112
+
+Main = new("Frame", {
+    Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(windowWidth, windowHeight), BackgroundColor3 = Theme.Background,
+    BorderSizePixel = 0, Active = true, Parent = MenuGui,
+})
+addCorner(Main, 12)
+new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Main })
+
+local Topbar = new("Frame", {
+    Name = "Topbar", Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
+    BackgroundTransparency = 1, Active = true, Parent = Main,
+})
+local TitleDot = new("Frame", {
+    AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0),
+    Size = UDim2.fromOffset(10, 10), BorderSizePixel = 0, Parent = Topbar,
+})
+addCorner(TitleDot, 5)
+local Title = makeLabel(Topbar, "", {
+    Position = UDim2.new(0, 32, 0, 0), Size = UDim2.new(1, -44, 1, 0),
+    Font = FontBold, TextSize = 15, RichText = true,
+})
+local AccentLine = new("Frame", {
+    Position = UDim2.new(0, 0, 0, TOPBAR_HEIGHT - 1), Size = UDim2.new(1, 0, 0, 2),
+    BorderSizePixel = 0, Parent = Main,
+})
+onAccent(function()
+    TitleDot.BackgroundColor3 = Palette.Accent
+    AccentLine.BackgroundColor3 = Palette.Accent
+    Title.Text = '<font color="#EDEDF7">Aetheris EB</font> <font color="'
+        .. toHex(Palette.Accent) .. '">do Delta PvP</font>'
+end)
+makeDraggable(Topbar, Main)
+
+local Sidebar = new("Frame", {
+    Name = "Sidebar", Position = UDim2.fromOffset(0, TOPBAR_HEIGHT + 1),
+    Size = UDim2.new(0, SIDEBAR_WIDTH, 1, -(TOPBAR_HEIGHT + 1)),
+    BackgroundColor3 = Theme.Panel, BorderSizePixel = 0, Parent = Main,
+})
+addCorner(Sidebar, 12)
+new("UIPadding", {
+    PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = Sidebar,
+})
+new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Sidebar })
+
+local Content = new("Frame", {
+    Name = "Content", Position = UDim2.fromOffset(SIDEBAR_WIDTH, TOPBAR_HEIGHT + 1),
+    Size = UDim2.new(1, -SIDEBAR_WIDTH, 1, -(TOPBAR_HEIGHT + 1)),
+    BackgroundTransparency = 1, Parent = Main,
+})
+
+-- Abas ---------------------------------------------------------------------------
+
+local Tabs = {}
+local selectedTab = nil
+
+local function refreshTabs()
+    for name, tab in pairs(Tabs) do
+        local on = (name == selectedTab)
+        tab.page.Visible = on
+        tab.button.BackgroundTransparency = on and 0 or 1
+        tab.button.BackgroundColor3 = Theme.Element
+        tab.button.TextColor3 = on and Palette.Accent or Theme.SubText
+    end
+end
+onAccent(refreshTabs)
+
+local function createTab(name)
+    local button = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false, BorderSizePixel = 0,
+        Text = name, Font = FontMedium, TextSize = 13, LayoutOrder = nextOrder(), Parent = Sidebar,
+    })
+    addCorner(button, 8)
+
+    local page = new("ScrollingFrame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false, Parent = Content,
+    })
+    new("UIPadding", {
+        PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12), Parent = page,
+    })
+    new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
+
+    Tabs[name] = { button = button, page = page }
+    button.Activated:Connect(function()
+        selectedTab = name
+        refreshTabs()
+    end)
+    if not selectedTab then
+        selectedTab = name
+    end
+    refreshTabs()
+    return page
+end
+
+-- Componentes -----------------------------------------------------------------------
+
+local function addSection(page, text)
+    makeLabel(page, string.upper(text), {
+        Size = UDim2.new(1, 0, 0, 20), Font = FontBold, TextSize = 11,
+        TextColor3 = Theme.SubText, LayoutOrder = nextOrder(),
+    })
+end
+
+local function addToggle(page, text, initial, onChange)
+    local state = initial
+    local row = makeRow(page, 36)
+    makeLabel(row, text, { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -70, 1, 0) })
+    local switch = new("TextButton", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+        Size = UDim2.fromOffset(40, 20), AutoButtonColor = false, Text = "",
+        BorderSizePixel = 0, Parent = row,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = switch })
+    local knob = new("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0),
+        Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = switch,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+
+    local function render(animate)
+        switch.BackgroundColor3 = state and Palette.Accent or Theme.ElementHi
+        local goal = state and UDim2.new(1, -17, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+        if animate then
+            TweenService:Create(knob, TweenInfo.new(0.12), { Position = goal }):Play()
+        else
+            knob.Position = goal
+        end
+    end
+    onAccent(function() render(false) end)
+    switch.Activated:Connect(function()
+        state = not state
+        render(true)
+        onChange(state)
+    end)
+end
+
+local function addSlider(page, text, min, max, step, initial, formatter, onChange)
+    local row = makeRow(page, 50)
+    makeLabel(row, text, { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -90, 0, 18) })
+    local valueLabel = makeLabel(row, "", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 8), Size = UDim2.fromOffset(70, 18),
+        TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.SubText,
+    })
+    local bar = new("Frame", {
+        Position = UDim2.new(0, 12, 0, 33), Size = UDim2.new(1, -24, 0, 6),
+        BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Parent = row,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = bar })
+    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, Parent = bar })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
+    local knob = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = bar,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+    onAccent(function() fill.BackgroundColor3 = Palette.Accent end)
+
+    local hit = new("TextButton", {
+        BackgroundTransparency = 1, Text = "", Position = UDim2.new(0, 0, 0, 24),
+        Size = UDim2.new(1, 0, 0, 26), Parent = row,
+    })
+
+    local function setValue(raw, fire)
+        local value = math.clamp(raw, min, max)
+        value = math.clamp(math.floor((value - min) / step + 0.5) * step + min, min, max)
+        local alpha = (max == min) and 0 or (value - min) / (max - min)
+        fill.Size = UDim2.fromScale(alpha, 1)
+        knob.Position = UDim2.fromScale(alpha, 0.5)
+        valueLabel.Text = formatter(value)
+        if fire then
+            onChange(value)
+        end
+    end
+
+    local dragging = false
+    local function fromInput(input)
+        local width = bar.AbsoluteSize.X
+        if width <= 0 then
+            return
+        end
+        local alpha = math.clamp((input.Position.X - bar.AbsolutePosition.X) / width, 0, 1)
+        setValue(min + (max - min) * alpha, true)
+    end
+    hit.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            fromInput(input)
+        end
+    end)
+    track(UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            fromInput(input)
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+
+    setValue(initial, false)
+    return { Set = function(value) setValue(value, false) end }
+end
+
+local function addChoice(page, text, options, initial, onChange)
+    local row = makeRow(page, 62)
+    makeLabel(row, text, { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 18) })
+    local holder = new("Frame", {
+        BackgroundTransparency = 1, Position = UDim2.new(0, 12, 0, 32), Size = UDim2.new(1, -20, 0, 24), Parent = row,
+    })
+    local selected = initial
+    local buttons = {}
+    local function render()
+        for _, item in ipairs(buttons) do
+            local on = (item.value == selected)
+            item.button.BackgroundColor3 = on and Palette.Accent or Theme.ElementHi
+            item.button.TextColor3 = on and Color3.new(1, 1, 1) or Theme.SubText
+        end
+    end
+    for index, option in ipairs(options) do
+        local button = new("TextButton", {
+            Position = UDim2.new((index - 1) / #options, 0, 0, 0), Size = UDim2.new(1 / #options, -4, 1, 0),
+            AutoButtonColor = false, Text = option.label, Font = FontMedium, TextSize = 12,
+            BorderSizePixel = 0, Parent = holder,
+        })
+        addCorner(button, 6)
+        buttons[#buttons + 1] = { button = button, value = option.value }
+        button.Activated:Connect(function()
+            selected = option.value
+            render()
+            onChange(option.value)
+        end)
+    end
+    onAccent(render)
+end
+
+-- Menu de seleção (lista que abre/fecha).
+--   spec.multi = true : várias opções ligáveis; usa spec.isOn(value) e spec.toggle(value, novoEstado).
+--   spec.multi = false: uma opção; usa spec.initial, spec.onSelect(value) e spec.closeOnSelect.
+local function addDropdown(page, text, options, spec)
+    local multi = spec.multi
+    local selected = spec.initial
+
+    local container = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
+        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
+    })
+    addCorner(container, 8)
+    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = container })
+
+    local header = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+        LayoutOrder = 1, Parent = container,
+    })
+    makeLabel(header, text, { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(0.5, -12, 1, 0) })
+    local summary = makeLabel(header, "", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -28, 0, 0), Size = UDim2.new(0.5, -34, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.SubText,
+    })
+    local arrow = makeLabel(header, "v", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(14, 36),
+        TextXAlignment = Enum.TextXAlignment.Center, Font = FontBold, TextColor3 = Theme.SubText,
+    })
+
+    local list = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        Visible = false, LayoutOrder = 2, Parent = container,
+    })
+    new("UIPadding", {
+        PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), Parent = list,
+    })
+    new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+
+    local items = {}
+    local function render()
+        local activeCount = 0
+        local selectedLabel = nil
+        for _, item in ipairs(items) do
+            local on
+            if multi then
+                on = spec.isOn(item.value) == true
+            else
+                on = (item.value == selected)
+            end
+            if on then
+                activeCount = activeCount + 1
+                selectedLabel = item.label
+            end
+            item.button.BackgroundColor3 = on and Palette.Accent or Theme.ElementHi
+            item.button.TextColor3 = on and Color3.new(1, 1, 1) or Theme.SubText
+        end
+        if multi then
+            summary.Text = string.format(spec.activeFormat or "%d ativos", activeCount)
+        else
+            summary.Text = selectedLabel or spec.placeholder or "Selecionar"
+        end
+        arrow.Text = list.Visible and "^" or "v"
+    end
+
+    local function buildItems(optionList)
+        for _, item in ipairs(items) do
+            item.button:Destroy()
+        end
+        table.clear(items)
+        for index, option in ipairs(optionList) do
+            local button = new("TextButton", {
+                Size = UDim2.new(1, 0, 0, 28), AutoButtonColor = false, Text = option.label,
+                Font = FontMedium, TextSize = 12, BorderSizePixel = 0, LayoutOrder = index, Parent = list,
+            })
+            addCorner(button, 6)
+            items[#items + 1] = { button = button, value = option.value, label = option.label }
+            button.Activated:Connect(function()
+                if multi then
+                    spec.toggle(option.value, not (spec.isOn(option.value) == true))
+                else
+                    selected = option.value
+                    spec.onSelect(option.value)
+                    if spec.closeOnSelect then
+                        list.Visible = false
+                    end
+                end
+                render()
+            end)
+        end
+    end
+
+    -- Menu dinâmico: spec.getOptions() reconstrói a lista; o botão de atualizar fica no topo.
+    if spec.getOptions then
+        local refreshButton = new("TextButton", {
+            Size = UDim2.new(1, 0, 0, 28), AutoButtonColor = true, Text = "Atualizar lista",
+            Font = FontBold, TextSize = 12, TextColor3 = Theme.Text, BackgroundColor3 = Theme.Stroke,
+            BorderSizePixel = 0, LayoutOrder = 0, Parent = list,
+        })
+        addCorner(refreshButton, 6)
+        refreshButton.Activated:Connect(function()
+            buildItems(spec.getOptions())
+            render()
+        end)
+        buildItems(spec.getOptions())
+    else
+        buildItems(options)
+    end
+
+    header.Activated:Connect(function()
+        list.Visible = not list.Visible
+        render()
+    end)
+    onAccent(render)
+end
+
+local function addColorChoice(page, text, key)
+    local row = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
+        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
+    })
+    addCorner(row, 8)
+    new("UIPadding", {
+        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = row,
+    })
+    new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
+
+    local header = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, LayoutOrder = 1, Parent = row,
+    })
+    makeLabel(header, text, { Size = UDim2.new(1, -90, 1, 0) })
+    local nameLabel = makeLabel(header, "", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(80, 18),
+        TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.SubText,
+    })
+
+    local grid = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 2, Parent = row,
+    })
+    new("UIGridLayout", {
+        CellSize = UDim2.fromOffset(26, 26), CellPadding = UDim2.fromOffset(6, 6),
+        SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid,
+    })
+
+    local swatches = {}
+    local function render()
+        for _, item in ipairs(swatches) do
+            local on = (Palette[key] == item.color)
+            item.stroke.Color = on and Theme.Text or Theme.Stroke
+            item.stroke.Thickness = on and 2 or 1
+            if on then
+                nameLabel.Text = item.name
+            end
+        end
+    end
+    for index, option in ipairs(BasicColors) do
+        local swatch = new("TextButton", {
+            BackgroundColor3 = option.color, AutoButtonColor = false, Text = "",
+            BorderSizePixel = 0, LayoutOrder = index, Parent = grid,
+        })
+        addCorner(swatch, 7)
+        local stroke = new("UIStroke", {
+            Thickness = 1, Color = Theme.Stroke, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = swatch,
+        })
+        swatches[#swatches + 1] = { color = option.color, name = option.name, stroke = stroke }
+        swatch.Activated:Connect(function()
+            Palette[key] = option.color
+            render()
+        end)
+    end
+    render()
+end
+
+local function addButton(page, text, color, onClick)
+    local button = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = color or Theme.ElementHi, AutoButtonColor = true,
+        Text = text, Font = FontBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
+    })
+    addCorner(button, 8)
+    button.Activated:Connect(onClick)
+    return button
+end
+
+local function percentFormat(value) return string.format("%d%%", math.floor(value * 100 + 0.5)) end
+local function studsFormat(value) return string.format("%d studs", math.floor(value + 0.5)) end
+local function pixelsFormat(value) return string.format("%d px", math.floor(value + 0.5)) end
+local function speedFormat(value) return string.format("%d studs/s", math.floor(value + 0.5)) end
+local function powerFormat(value) return string.format("%d", math.floor(value + 0.5)) end
+local function millisecondsFormat(value) return string.format("%d ms", math.floor(value + 0.5)) end
+
+local function addNote(page, text)
+    return makeLabel(page, text, {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top,
+        TextSize = 12, TextColor3 = Theme.SubText, LayoutOrder = nextOrder(),
+    })
+end
+
+-- Linha "rótulo à esquerda, valor à direita"; retorna o label do valor.
+local function addInfoRow(page, text)
+    local row = makeRow(page, 34)
+    makeLabel(row, text, {
+        Position = UDim2.fromOffset(12, 0), Size = UDim2.new(0.5, -12, 1, 0), TextColor3 = Theme.SubText,
+    })
+    return makeLabel(row, "—", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 0), Size = UDim2.new(0.5, -12, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Right, Font = FontBold,
+    })
+end
+
+-- Aba: Info -----------------------------------------------------------------------------------
+
+local KeyBinding = { Listening = false, Refresh = nil }
+local Stats = game:GetService("Stats")
+
+local function readServerType()
+    local ok, privateId = pcall(function() return game.PrivateServerId end)
+    if not ok or type(privateId) ~= "string" then
+        return "N/D"
+    end
+    return privateId ~= "" and "Privado" or "Público"
+end
+
+local function readPlayersText()
+    local count = #Players:GetPlayers()
+    local ok, limit = pcall(function() return Players.MaxPlayers end)
+    if ok and type(limit) == "number" then
+        return string.format("%d / %d", count, limit)
+    end
+    return string.format("%d / ?", count)
+end
+
+local function readPingText()
+    local ok, milliseconds = pcall(function()
+        return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+    end)
+    if ok and type(milliseconds) == "number" then
+        return string.format("%d ms", math.floor(milliseconds + 0.5))
+    end
+    local okFallback, seconds = pcall(function() return LocalPlayer:GetNetworkPing() end)
+    if okFallback and type(seconds) == "number" then
+        return string.format("%d ms", math.floor(seconds * 1000 + 0.5))
+    end
+    return "N/D"
+end
+
+local infoPage = createTab("Info")
+
+addSection(infoPage, "Perfil")
+local profileRow = makeRow(infoPage, 72)
+local avatar = new("ImageLabel", {
+    Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(52, 52),
+    BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Parent = profileRow,
+})
+addCorner(avatar, 26)
+makeLabel(profileRow, LocalPlayer.DisplayName, {
+    Position = UDim2.fromOffset(76, 10), Size = UDim2.new(1, -88, 0, 20), Font = FontBold, TextSize = 15,
+})
+makeLabel(profileRow, "@" .. LocalPlayer.Name, {
+    Position = UDim2.fromOffset(76, 30), Size = UDim2.new(1, -88, 0, 16), TextSize = 12, TextColor3 = Theme.SubText,
+})
+makeLabel(profileRow, string.format("ID %d  ·  Conta: %d dias", LocalPlayer.UserId, LocalPlayer.AccountAge), {
+    Position = UDim2.fromOffset(76, 46), Size = UDim2.new(1, -88, 0, 16), TextSize = 12, TextColor3 = Theme.SubText,
+})
+task.spawn(function()
+    local ok, image = pcall(function()
+        return (Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100))
+    end)
+    if ok and avatar.Parent then
+        avatar.Image = image
+    end
+end)
+
+addSection(infoPage, "Servidor")
+local serverTypeLabel = addInfoRow(infoPage, "Tipo de servidor")
+local playersLabel = addInfoRow(infoPage, "Jogadores")
+serverTypeLabel.Text = readServerType()
+playersLabel.Text = readPlayersText()
+
+addSection(infoPage, "Desempenho")
+local fpsLabel = addInfoRow(infoPage, "FPS")
+local pingLabel = addInfoRow(infoPage, "Ping")
+pingLabel.Text = readPingText()
+
+local InfoStats = { Accumulator = 0, Frames = 0 }
+local function updateInfo(deltaTime)
+    InfoStats.Accumulator = InfoStats.Accumulator + deltaTime
+    InfoStats.Frames = InfoStats.Frames + 1
+    if InfoStats.Accumulator < 0.5 then
+        return
+    end
+    local fps = InfoStats.Frames / InfoStats.Accumulator
+    InfoStats.Accumulator, InfoStats.Frames = 0, 0
+    if not Main.Visible then
+        return
+    end
+    fpsLabel.Text = string.format("%d", math.floor(fps + 0.5))
+    pingLabel.Text = readPingText()
+    playersLabel.Text = readPlayersText()
+end
+
+addSection(infoPage, "Menu")
+addNote(infoPage, HUB_NAME .. "  ·  v" .. VERSION)
+if UserInputService.KeyboardEnabled then
+    local keyRow = makeRow(infoPage, 40)
+    makeLabel(keyRow, "Tecla para abrir/ocultar", { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -168, 1, 0) })
+    local keyButton = new("TextButton", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(144, 26),
+        BackgroundColor3 = Theme.ElementHi, AutoButtonColor = false, Font = FontBold, TextSize = 12,
+        TextColor3 = Theme.Text, Text = "", BorderSizePixel = 0, Parent = keyRow,
+    })
+    addCorner(keyButton, 6)
+    local function renderKey()
+        keyButton.Text = KeyBinding.Listening and "Pressione uma tecla..." or MenuKey.Name
+    end
+    KeyBinding.Refresh = renderKey
+    keyButton.Activated:Connect(function()
+        KeyBinding.Listening = true
+        renderKey()
+    end)
+    renderKey()
+end
+addButton(infoPage, "Ocultar menu", Theme.ElementHi, function() Main.Visible = false end)
+addButton(infoPage, "Descarregar menu", Theme.Danger, unload)
+addNote(infoPage, "Para reabrir o menu use a tecla escolhida (PC) ou o botão \"A\".")
+
+addSection(infoPage, "Atualizações")
+for _, update in ipairs(Updates) do
+    local card = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
+        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = infoPage,
+    })
+    addCorner(card, 8)
+    new("UIPadding", {
+        PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = card,
+    })
+    new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = card })
+    local heading = makeLabel(card, "Atualização " .. update.version, {
+        Size = UDim2.new(1, 0, 0, 18), Font = FontBold, TextSize = 14, LayoutOrder = 1,
+    })
+    onAccent(function() heading.TextColor3 = Palette.Accent end)
+    makeLabel(card, table.concat(update.notes, "\n"), {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top,
+        TextSize = 12, TextColor3 = Theme.SubText, LayoutOrder = 2,
+    })
+end
+
+-- Aba: Player ------------------------------------------------------------------------------------
+
+local playerPage = createTab("Player")
+
+addSection(playerPage, "Locomoção")
+addToggle(playerPage, "Fly", Config.Player.FlyEnabled, function(v) Config.Player.FlyEnabled = v end)
+addSlider(playerPage, "Velocidade do fly", 1, 100, 1, Config.Player.FlySpeed, speedFormat,
+    function(v) Config.Player.FlySpeed = v end)
+addNote(playerPage, "Fly: o direcional/WASD move para onde a câmera olha; no PC, Espaço sobe e Ctrl esquerdo desce.")
+addToggle(playerPage, "WalkSpeed", Config.Player.WalkSpeedEnabled, function(v) Config.Player.WalkSpeedEnabled = v end)
+addSlider(playerPage, "Velocidade de caminhada", 1, 100, 1, Config.Player.WalkSpeed, speedFormat,
+    function(v) Config.Player.WalkSpeed = v end)
+
+addSection(playerPage, "Pulo e gravidade")
+addToggle(playerPage, "Força do pulo", Config.Player.JumpEnabled, function(v) Config.Player.JumpEnabled = v end)
+addSlider(playerPage, "Valor da força do pulo", 1, 100, 1, Config.Player.JumpPower, powerFormat,
+    function(v) Config.Player.JumpPower = v end)
+addToggle(playerPage, "Gravidade", Config.Player.GravityEnabled, function(v) Config.Player.GravityEnabled = v end)
+addSlider(playerPage, "Valor da gravidade", 0, 100, 1, Config.Player.Gravity, powerFormat,
+    function(v) Config.Player.Gravity = v end)
+addSection(playerPage, "Extras")
+addToggle(playerPage, "Noclip", Config.Player.Noclip, function(v) Config.Player.Noclip = v end)
+addToggle(playerPage, "Pulo infinito", Config.Player.InfiniteJump, function(v) Config.Player.InfiniteJump = v end)
+
+-- Aba: Combate ---------------------------------------------------------------------------------------
+
+local combatPage = createTab("Combate")
+
+addSection(combatPage, "ESP")
+addToggle(combatPage, "Ativar ESP", Config.Esp.Enabled, function(v) Config.Esp.Enabled = v end)
+addDropdown(combatPage, "Funções do ESP", {
+    { label = "Box", value = "Box" },
+    { label = "Vida", value = "Health" },
+    { label = "Nome", value = "Name" },
+    { label = "Distância", value = "Distance" },
+    { label = "Chams", value = "Chams" },
+    { label = "Linhas", value = "Lines" },
+    { label = "Esqueleto", value = "Skeleton" },
+}, {
+    multi = true,
+    isOn = function(key) return Config.Esp[key] end,
+    toggle = function(key, state) Config.Esp[key] = state end,
+})
+addSlider(combatPage, "Distância máxima", 100, 3000, 50, Config.Esp.MaxDistance, studsFormat,
+    function(v) Config.Esp.MaxDistance = v end)
+addColorChoice(combatPage, "Cor do ESP (todas as funções)", "Esp")
+
+addSection(combatPage, "Aimbot")
+addToggle(combatPage, "Ativar aimbot", Config.Aimbot.Enabled, function(v) Config.Aimbot.Enabled = v end)
+addToggle(combatPage, "TeamCheck", Config.Team.Enabled, function(v) Config.Team.Enabled = v end)
+do
+    local function getPlayerOptions()
+        local playerOptions = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                playerOptions[#playerOptions + 1] = {
+                    label = string.format("%s (@%s)", player.DisplayName, player.Name), value = player.UserId,
+                }
+            end
+        end
+        table.sort(playerOptions, function(a, b) return string.lower(a.label) < string.lower(b.label) end)
+        return playerOptions
+    end
+    addDropdown(combatPage, "Jogadores do aimbot", nil, {
+        multi = true, getOptions = getPlayerOptions, activeFormat = "%d marcados",
+        isOn = function(userId) return Config.Aimbot.Players[userId] == true end,
+        toggle = function(userId, state) Config.Aimbot.Players[userId] = state or nil end,
+    })
+end
+addChoice(combatPage, "Parte alvo", {
+    { label = "Cabeça", value = "Head" },
+    { label = "Tronco", value = "HumanoidRootPart" },
+}, Config.Aimbot.TargetPart, function(v) Config.Aimbot.TargetPart = v end)
+addChoice(combatPage, "Origem do FOV", {
+    { label = "Centro", value = "Center" },
+    { label = "Mouse", value = "Mouse" },
+}, Config.Aimbot.Origin, function(v) Config.Aimbot.Origin = v end)
+addToggle(combatPage, "Mostrar círculo do FOV", Config.Aimbot.ShowFov, function(v) Config.Aimbot.ShowFov = v end)
+addColorChoice(combatPage, "Cor do círculo do FOV", "Fov")
+addSlider(combatPage, "Tamanho do FOV", 20, 600, 5, Config.Aimbot.FovRadius, pixelsFormat,
+    function(v) Config.Aimbot.FovRadius = v end)
+addSlider(combatPage, "Suavização", 0, 0.95, 0.01, Config.Aimbot.Smoothing, percentFormat,
+    function(v) Config.Aimbot.Smoothing = v end)
+
+addSection(combatPage, "Triggerbot")
+addToggle(combatPage, "Ativar triggerbot", Config.Trigger.Enabled, function(v)
+    Config.Trigger.Enabled = v
+    if not v then
+        releaseTrigger()
+    end
+end)
+addSlider(combatPage, "Delay do tiro", 1, 200, 1, Config.Trigger.DelayMs, millisecondsFormat,
+    function(v) Config.Trigger.DelayMs = v end)
+addChoice(combatPage, "Origem da mira", {
+    { label = "Mouse", value = "Mouse" },
+    { label = "Centro", value = "Center" },
+}, Config.Trigger.Origin, function(v) Config.Trigger.Origin = v end)
+
+addSection(combatPage, "Hitbox")
+addToggle(combatPage, "Ativar hitbox", Config.Hitbox.Enabled, function(v) Config.Hitbox.Enabled = v end)
+addDropdown(combatPage, "Formato", {
+    { label = "Quadrado", value = "Block" },
+    { label = "Bola", value = "Ball" },
+}, {
+    multi = false, initial = Config.Hitbox.Shape, closeOnSelect = true,
+    onSelect = function(v) Config.Hitbox.Shape = v end,
+})
+addColorChoice(combatPage, "Cor da hitbox", "Hitbox")
+addSlider(combatPage, "Tamanho da hitbox", 2, 15, 1, Config.Hitbox.Size, studsFormat,
+    function(v) Config.Hitbox.Size = v end)
+addSlider(combatPage, "Transparência", 0, 1, 0.05, Config.Hitbox.Transparency, percentFormat,
+    function(v) Config.Hitbox.Transparency = v end)
+addButton(combatPage, "Diagnóstico da hitbox (console)", Theme.ElementHi, diagnosePlayers)
+
+addSection(combatPage, "Armas")
+addToggle(combatPage, "Sem recoil", Config.Weapon.NoRecoil, function(v) Config.Weapon.NoRecoil = v end)
+addToggle(combatPage, "Munição infinita (999999)", Config.Weapon.InfiniteAmmo, function(v) Config.Weapon.InfiniteAmmo = v end)
+addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) Config.Weapon.AutoReload = v end)
+addButton(combatPage, "Reescanear armas", Theme.ElementHi, function() resetWeaponScan() end)
+
+addSection(combatPage, "Loja de armas")
+addDropdown(combatPage, "Arma (comprar/equipar)", (function()
+    local options = {}
+    for _, weapon in ipairs(WEAPON_LIST) do
+        options[#options + 1] = { label = weapon, value = weapon }
+    end
+    return options
+end)(), {
+    multi = false, initial = nil, closeOnSelect = true, placeholder = "Selecionar arma",
+    onSelect = function(weapon) equipOrBuy(weapon) end,
+})
+Shop.StatusLabel = addNote(combatPage, "")
+
+addSection(combatPage, "Ferramentas")
+addToggle(combatPage, "Gravar remotes (descobrir compra)", Recorder.Enabled, function(v)
+    if v and not installRecorder() then
+        setShopStatus("Gravador indisponível: o executor não oferece hookmetamethod/getnamecallmethod.")
+        Recorder.Enabled = false
+        return
+    end
+    Recorder.Enabled = v
+end)
+
+-- Botão flutuante -------------------------------------------------------------------------------
+
+local FloatButton = new("TextButton", {
+    Name = "Toggle", Position = UDim2.new(0, 14, 0.5, -60), Size = UDim2.fromOffset(42, 42),
+    AutoButtonColor = false, Text = "A", Font = FontBold, TextSize = 18, TextColor3 = Color3.new(1, 1, 1),
+    BorderSizePixel = 0, Parent = MenuGui,
+})
+new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = FloatButton })
+new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = FloatButton })
+onAccent(function() FloatButton.BackgroundColor3 = Palette.Accent end)
+local floatWasDragged = makeDraggable(FloatButton, FloatButton)
+FloatButton.Activated:Connect(function()
+    if not floatWasDragged() then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+-- ═══════════════════════════════════ 11. LIGAÇÕES FINAIS ═══════════════════════════════════
+
+track(UserInputService.InputBegan:Connect(function(input, processed)
+    if KeyBinding.Listening then
+        if input.UserInputType == Enum.UserInputType.Keyboard then
+            if input.KeyCode ~= Enum.KeyCode.Escape and input.KeyCode ~= Enum.KeyCode.Unknown then
+                MenuKey = input.KeyCode
+            end
+            KeyBinding.Listening = false
+            if KeyBinding.Refresh then
+                KeyBinding.Refresh()
+            end
+        end
+        return
+    end
+    if not processed and input.KeyCode == MenuKey then
+        Main.Visible = not Main.Visible
+    end
+end))
+track(UserInputService.WindowFocused:Connect(function() Aim.WindowFocused = true end))
+track(UserInputService.WindowFocusReleased:Connect(function()
+    Aim.WindowFocused = false
+    releaseTrigger()
+end))
+
+track(Players.PlayerRemoving:Connect(function(player)
+    removeEspFor(player)
+    restoreHitbox(player)
+end))
+
+track(RunService.RenderStepped:Connect(stepEsp))
+track(RunService.RenderStepped:Connect(stepTrigger))
+track(RunService.Heartbeat:Connect(function(deltaTime)
+    stepHitbox()
+    stepPlayer()
+    stepWeapons()
+    stepAutoReload()
+    updateInfo(deltaTime)
+end))
+track(RunService.Stepped:Connect(stepNoclip))
+track(UserInputService.JumpRequest:Connect(onJumpRequest))
+RunService:BindToRenderStep(AIM_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, stepAimbot)
