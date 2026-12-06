@@ -1,6 +1,7 @@
 --[[
-    Aetheris EB do Delta PvP  ·  v1.4
-    Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja)
+    Aetheris EB do Delta PvP  ·  v1.9.14
+    Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
+    · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Config (Booster FPS, Anti AFK, configurações salvas)
 
     Sem dependências externas: toda a interface é feita com Instances.
     Menu: tecla configurável na aba Info (padrão RightShift, PC) ou botão flutuante "A".
@@ -11,20 +12,36 @@
         3. Infraestrutura (conexões, GUI raiz)
         4. Utilidades de jogo (inclui TeamCheck)
         5. Módulo ESP
-        6. Módulo Aimbot
+        6. Módulo Aimbot (só trava com uma arma/Tool na mão)
         6b. Módulo Triggerbot
         7. Módulo Hitbox
-        7b. Módulo Armas (sem recoil, munição infinita, auto recarregar)
+        7b. Módulo Armas (sem recoil, munição infinita, auto recarregar, recarga rápida)
         7c. Módulo Loja (comprar/equipar)
         7d. Gravador de remotes (para descobrir a compra)
+        7e. Booster FPS e Anti AFK
+        7f. Configurações salvas (arquivos do executor)
+        7g. Módulo Exercícios (clica no botão do exercício no menu do jogo e responde aos botões Q/E/Tap sem pular nenhum)
         8. Módulo Player
         9. Descarregamento
-       10. Interface (hub: abas Info, Player e Combate)
+       10. Interface (hub: abas Info, Player, Exercícios, Combate e Config)
        11. Ligações finais
+
+    LIMITE DO LUAU: uma função aceita no máximo 200 variáveis locais ativas. Como o arquivo inteiro é um
+    único chunk, as seções 5, 7b, 7e, 7f, 7g e a aba Info ficam dentro de blocos do ... end e exportam para o
+    nível superior só o que outras seções usam (declarado em uma linha local antes de cada "do").
+    Ao adicionar código, prefira colocá-lo dentro de um desses blocos.
 
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
         Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
-        Shop.Handlers.Buy / Equip / Owns (NÃO DEFINIDOS: ver seção 7c).
+        Shop.Handlers.Buy / Equip / Owns (NÃO DEFINIDOS: ver seção 7c),
+        detecção do shift lock (MouseBehavior == LockCenter) usada pelo triggerbot,
+        funções de arquivo do executor (writefile/readfile/isfile/isfolder/makefolder/listfiles/delfile),
+        Exercícios: classe/caminho do botão de resposta (Q/E/Tap), janela de tempo em que o jogo aceita o acerto,
+        Config.Exercise.BaseAnswerSeconds e StableSeconds (NÃO CALIBRADOS; ver seção 7g).
+        Exercícios, MEDIDO nos prints do Explorer: PlayerGui.AtividadesFisicas.Main.Background.Buttons (Polichinelos, Barras, Flexões)
+        e as animações Polichinelos, Flexões e FlexõesIdle.
+        Exercícios, MEDIDO no vídeo de 06/12/2026 (aproximado, ±0,3 s): o botão aparece pequeno, cresce até o maior
+        tamanho em cerca de 0,5 s e depois encolhe devagar; some ~2,5 s depois de aparecer.
 ]]
 
 -- ═════════════════════ 1. SERVIÇOS E PROTEÇÃO CONTRA CARGA DUPLA ═════════════════════
@@ -34,6 +51,9 @@ local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService     = game:GetService("TweenService")
 local CoreGui          = game:GetService("CoreGui")
+local Lighting         = game:GetService("Lighting")
+local HttpService      = game:GetService("HttpService")
+local GuiService       = game:GetService("GuiService")
 
 local okVim, VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end)
 if not okVim then
@@ -58,6 +78,113 @@ local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Info (PC)
 -- Lista exibida na aba Info. A mais nova vem primeiro e toda mudança no script entra aqui.
 -- A versão do hub é a da primeira entrada.
 local Updates = {
+    { version = "1.9.14", notes = {
+        "+ Exercícios: o texto do botão agora é lido como aparece na tela (ContentText), então letras com formatação (ex.: negrito) também são reconhecidas",
+        "+ Exercícios: a lista de textos da tela é revarrida a cada 1,5 s; botões que o evento normal não pegou deixam de ficar invisíveis para o script",
+        "+ Exercícios: uma regra única decide se o botão é novo (texto mudou, pulou de lugar ou voltou a crescer depois de encolher); os limites de tempo antigos foram removidos",
+        "+ Exercícios: a resposta não depende mais da animação do exercício (antes pausava se o jogo tocasse a animação de outro exercício)",
+        "+ Exercícios: a velocidade (0,0 a 2,0) divide o atraso fixo de 0,5 s; mesmo em 2,0 a resposta sai bem antes dos ~2,5 s em que o botão fica na tela",
+        "- Aba Exercícios: removidos o atraso da resposta, o momento do acerto e as explicações; ficam Ativar exercício, Tipo de exercício e Velocidade",
+    } },
+    { version = "1.9.13", notes = {
+        "+ Exercícios: medido no vídeo, o botão fica ~2,5 s na tela (aparece, cresce e encolhe); dois limites de tempo do script eram menores que isso",
+        "+ Corrigido: o botão ainda encolhendo era tratado como botão novo 1,2 s depois da resposta e respondido de novo (toque duplicado); agora 3,2 s",
+        "+ Corrigido: com o Momento do acerto ligado, o tempo limite de 0,9 s disparava antes do encolhimento escolhido; agora 2,2 s",
+        "+ Corrigido: botão ainda crescendo no início podia ser reativado e respondido de novo; a reativação só vale depois que o botão encolheu",
+        "+ Novo: Atraso da resposta 0,2 s ou 0,5 s depois que o botão aparece (como no vídeo de referência)",
+    } },
+    { version = "1.9.12", notes = {
+        "+ Exercícios: a velocidade agora vai de 0,0 a 2,0 e 0,0 é a velocidade normal",
+        "+ A velocidade vale também com o Momento do acerto ligado (antes era ignorada nesse modo)",
+        "+ Corrigido: soltar a tecla antiga podia cortar o toque seguinte quando duas respostas ficavam muito próximas",
+        "+ O status mostra o último intervalo real entre respostas e avisa quando o acerto saiu pelo tempo limite",
+        "- Configurações salvas antes da 1.9.12 não restauram a velocidade (a escala mudou); salve de novo",
+    } },
+    { version = "1.9.11", notes = {
+        "- Exercícios: o R foi removido de novo; o jogo usa só Q e E no PC e Tap no celular",
+        "+ Novo controle \"Momento do acerto\": aperta quando o botão já encolheu a fração escolhida (0% = tempo automático de antes)",
+        "+ O status mostra quanto o botão tinha encolhido em cada toque, para calibrar a hora certinha",
+    } },
+    { version = "1.9.10", notes = {
+        "+ Exercícios: o botão R voltou a ser reconhecido (além de Q, E e Tap), porque o jogo pode pedir R e o script ignorava e parava",
+        "+ Quando o vigia destrava, o status mostra os textos curtos da tela que o script não reconhece (para descobrir outra letra)",
+    } },
+    { version = "1.9.9", notes = {
+        "+ Exercícios: o script não para mais sozinho; um vigia destrava os botões e reinicia o exercício se ficar 3 s sem atividade (Config.Exercise.StallSeconds), até você desligar",
+        "+ O status mostra quantos reinícios o vigia fez",
+    } },
+    { version = "1.9.8", notes = {
+        "+ Exercícios: corrigido o script parar depois de 1 ou 2 repetições (a reativação da 1.9.7 apertava de novo o mesmo botão ainda na tela)",
+        "+ Um botão já respondido só é tratado como novo se voltar a crescer ou a reaparecer, ou se ainda se mexer 1,2 s depois da resposta",
+    } },
+    { version = "1.9.7", notes = {
+        "+ Exercícios: corrigido o script parar de responder depois de 4 ou 5 repetições (botão reaproveitado no mesmo lugar com a mesma letra era tratado como já respondido)",
+        "+ O status agora diz por que o script está parado (janela sem foco, caixa de texto com foco, personagem indisponível, animação do exercício não detectada)",
+        "+ O status mostra também quantos botões foram reativados",
+        "+ Leitura dos textos da tela mais leve (ignora textos longos)",
+    } },
+    { version = "1.9.6", notes = {
+        "+ Exercícios: corrigido o erro de parar em 3 a 10 repetições e errar o Q ou o E",
+        "+ Cada botão que o jogo desenha agora é sempre respondido dentro do tempo em que ele fica na tela (antes o intervalo do ritmo podia pular botões, e um botão pulado quebrava a sequência)",
+        "+ O script espera a letra do botão ficar estável por um instante antes de pressionar (evita pressionar a letra antiga quando o jogo troca Q por E)",
+        "+ A velocidade agora só espaça as respostas até o limite de atraso seguro (Config.Exercise.MaxAnswerDelaySeconds); nunca deixa o botão expirar",
+        "+ Status mostra detectados, respondidos e perdidos; no celular continua dando o toque no botão",
+    } },
+    { version = "1.9.5", notes = {
+        "+ Exercícios: a velocidade agora é a mesma em polichinelos, flexões e barras (1,2x é igual nos três)",
+        "+ O ritmo base é um valor único (Config.Exercise.NormalIntervalSeconds) e não depende mais da duração da animação de cada exercício",
+        "+ Intervalo entre respostas = ritmo base / velocidade (0,1x = 10 vezes mais lento, 2,0x = 2 vezes mais rápido)",
+    } },
+    { version = "1.9.4", notes = {
+        "+ Exercícios: a velocidade 1,0x agora é o ritmo normal (uma resposta por repetição, no tempo da animação do exercício, medido no jogo)",
+        "+ Abaixo de 1,0x fica mais lento que o normal e acima de 1,0x fica mais rápido (0,1x = 10 vezes mais lento, 2,0x = 2 vezes mais rápido)",
+        "+ As respostas são espaçadas pelo ritmo para o movimento e a contagem das repetições andarem juntos",
+        "+ O status mostra o ritmo em uso (segundos por repetição) e continua contando detectados, respondidos e perdidos",
+    } },
+    { version = "1.9.3", notes = {
+        "+ Exercícios (PC): o script pressiona exatamente a tecla Q ou E mostrada no botão do jogo (a tecla fica pressionada por 80 ms para o jogo registrar)",
+        "+ Reconhece botões com texto como [Q], Q! ou TAP! e botões que reaparecem no mesmo lugar",
+        "+ No celular o clique vai no centro do botão clicável; o status mostra detectados, respondidos e perdidos",
+        "- A letra R deixou de ser tratada como botão de resposta (só Q, E e Tap)",
+        "- Removidos o botão de diagnóstico (console) e o atraso do acerto: a aba Exercícios fica só com a velocidade",
+    } },
+    { version = "1.9.2", notes = {
+        "+ Exercícios: responde exatamente uma vez a cada botão novo que o jogo desenha (não pula nem repete)",
+        "+ Ignora textos Q/R/E/Tap que ficam parados na tela (só reage a botões que aparecem, mudam de texto ou de lugar)",
+        "+ Velocidade 1,0x agora responde a todos os botões (limite de 10 por segundo); 0,1x a 2,0x seguem ajustando esse limite",
+    } },
+    { version = "1.9.1", notes = {
+        "- Correção: o script não executava por exceder o limite de 200 variáveis locais do Luau; seções internas agora ficam em blocos do/end",
+    } },
+    { version = "1.9", notes = {
+        "+ Exercícios: ao ativar, o script clica sozinho no botão do exercício escolhido no menu de atividades do jogo",
+        "+ Reconhece as animações Polichinelos, Flexões e FlexõesIdle para saber qual exercício está em curso",
+        "+ Não clica quando o menu do script está cobrindo o botão do jogo",
+        "+ Diagnóstico dos botões agora também mostra os botões de início do menu de atividades",
+    } },
+    { version = "1.8", notes = {
+        "+ Exercícios: o script agora acha os botões que o JOGO desenha em lugares aleatórios (Q, R, Tap) e aciona sozinho",
+        "+ No PC pressiona a letra mostrada no botão; no celular (ou se não for letra) clica no centro do botão",
+        "+ Velocidade 0,1x a 2,0x passou a limitar quantas respostas por segundo o script dá",
+        "+ Botão \"Diagnóstico dos botões\" (8 s, console) para descobrir o nome real dos botões do jogo",
+        "- Botões \"Tap\" próprios removidos (eram desnecessários: o jogo já mostra os dele)",
+    } },
+    { version = "1.7", notes = {
+        "+ Aimbot: só trava a mira quando você está com uma arma (Tool) na mão",
+        "+ Nova aba Exercícios, acima de Combate: polichinelos, flexões e barras automáticos",
+        "+ Menu de seleção do exercício e velocidade de 0,1x a 2,0x",
+        "+ Botões Tap próprios nesta versão: substituídos na 1.8 pela resposta aos botões do jogo",
+    } },
+    { version = "1.6", notes = {
+        "+ Nova aba Config, abaixo de Combate",
+        "+ Booster FPS: tira texturas, partículas, pós-efeitos e sombras (desligar restaura tudo)",
+        "+ Anti AFK: evita a desconexão por inatividade",
+        "+ Salvar configurações com nome, carregar, sobrescrever e excluir; a última usada abre sozinha ao executar",
+    } },
+    { version = "1.5", notes = {
+        "+ Triggerbot: origem Mouse só atira com o shift lock desligado; origem Centro só atira com o shift lock ligado",
+        "+ Recarga rápida (tempo de recarga e velocidade da animação), abaixo de Auto recarregar",
+    } },
     { version = "1.4", notes = {
         "+ FOV no centro da tela e visível mesmo com o aimbot desligado",
         "+ TeamCheck único: detecta o seu time ([CI] mira no exército; exército mira em [CI]); desligado, em todos",
@@ -141,7 +268,8 @@ local Config = {
     Trigger = {
         Enabled     = false,
         DelayMs     = 50,                      -- 1 a 200 ms
-        Origin      = "Mouse",                 -- "Mouse" ou "Center"
+        -- "Mouse": atira só com o shift lock desligado. "Center": atira só com o shift lock ligado.
+        Origin      = "Mouse",
         MaxDistance = 1000,                    -- studs
     },
     Hitbox = {
@@ -154,6 +282,8 @@ local Config = {
         NoRecoil     = false,
         InfiniteAmmo = false,
         AutoReload   = false,
+        FastReload       = false,
+        FastReloadFactor = 4,                  -- divide o tempo de recarga / multiplica a velocidade da animação
         AmmoValue    = 999999,
         -- Varredura das armas (Tools na mochila/personagem): valores numéricos, atributos e
         -- tabelas de ModuleScripts cujo nome contém algum padrão abaixo. NÃO MEDIDO neste jogo:
@@ -163,6 +293,9 @@ local Config = {
         AmmoPatterns    = { "ammo", "clip", "magazine" },
         AmmoExclude     = { "pershot", "perclick", "cost", "type", "name", "damage" },
         ReservePatterns = { "reserve", "total", "stored", "spare", "max" },
+        -- NÃO MEDIDO: nomes de valores de tempo de recarga e de animações de recarga neste jogo.
+        ReloadTimePatterns = { "reloadtime", "reload_time", "reloadduration", "reloaddelay", "reloadcooldown" },
+        ReloadAnimPatterns = { "reload", "recarreg" },
         ReloadKey       = Enum.KeyCode.R,      -- SUPOSIÇÃO: tecla de recarregar do jogo
         ReloadCooldown  = 0.35,                -- segundos entre tentativas
     },
@@ -170,6 +303,28 @@ local Config = {
         BuyTimeout = 5,                        -- segundos esperando a arma aparecer após a compra
         -- Nomes alternativos da ferramenta (usados só para reconhecer a arma na mochila).
         Aliases = { ["FACA"] = { "Knife" } },
+    },
+    Exercise = {
+        Enabled  = false,                      -- não é salvo nas configurações: nunca inicia sozinho ao executar
+        Type     = nil,                        -- "JumpingJack", "PushUp" ou "PullUp"; nil = nenhum escolhido
+        -- Velocidade de 0,0 a 2,0, igual para todos os exercícios. 0,0 = normal. Quanto maior, mais cedo o script
+        -- responde depois que o botão aparece: atraso = BaseAnswerSeconds / (1 + Speed).
+        Speed    = 0.0,
+        -- Atraso da resposta com velocidade 0,0, contado desde que o botão aparece. MEDIDO no vídeo (aproximado):
+        -- o botão fica ~2,5 s na tela, então 0,5 s (e menos ainda com velocidade) cabe com folga.
+        -- NÃO CALIBRADO: a janela em que o jogo aceita o acerto não foi medida.
+        BaseAnswerSeconds = 0.5,
+        -- Tempo que o texto do botão precisa ficar igual antes de o script responder (evita apertar a letra antiga
+        -- quando o jogo troca Q por E no mesmo botão). NÃO CALIBRADO.
+        StableSeconds = 0.05,
+        KeyHoldSeconds = 0.08,                 -- tempo com a tecla Q/E pressionada (PC). NÃO CALIBRADO neste jogo.
+        -- Vigia: se passar este tempo sem responder nem iniciar nada com o exercício ligado, o script libera os botões
+        -- já respondidos que ainda se mexem e, se a animação do exercício não estiver tocando, clica de novo no botão
+        -- do exercício no menu do jogo. Repete a cada StallSeconds até você desligar. NÃO CALIBRADO.
+        StallSeconds = 3.0,
+        -- Textos (minúsculas, só letras/números) do botão de resposta: Q e E no PC, Tap no celular
+        -- (informado pelo usuário). NÃO MEDIDO: classe e caminho do elemento.
+        Prompts  = { "q", "e", "tap" },
     },
     Player = {
         FlyEnabled       = false,
@@ -182,6 +337,10 @@ local Config = {
         Gravity          = 100,                -- studs/s²
         InfiniteJump     = false,
         Noclip           = false,
+    },
+    Misc = {
+        BoosterFps = false,
+        AntiAfk    = false,
     },
 }
 
@@ -381,7 +540,9 @@ end
 -- ══════════════════════════════════ 5. MÓDULO ESP ══════════════════════════════════
 
 local Esp = { Entries = {} }
+local stepEsp, removeEspFor   -- exportados do bloco abaixo (limite de 200 locais do Luau)
 
+do
 local HEALTH_BAR_WIDTH = 4    -- pixels
 local HEALTH_BAR_GAP   = 6    -- pixels entre a barra e a caixa
 
@@ -637,7 +798,7 @@ local function updateEspEntry(player, entry, camera)
     end
 end
 
-local function stepEsp()
+function stepEsp()
     if not Config.Esp.Enabled then
         for _, entry in pairs(Esp.Entries) do
             hideEspEntry(entry)
@@ -660,12 +821,13 @@ local function stepEsp()
     end
 end
 
-local function removeEspFor(player)
+function removeEspFor(player)
     local entry = Esp.Entries[player]
     if entry then
         destroyEspEntry(entry)
         Esp.Entries[player] = nil
     end
+end
 end
 
 -- ═════════════════════════════════ 6. MÓDULO AIMBOT ═════════════════════════════════
@@ -690,6 +852,13 @@ local function getOrigin(camera, mode)
         return UserInputService:GetMouseLocation()
     end
     return camera.ViewportSize / 2 + Config.Aimbot.CenterOffset
+end
+
+-- O aimbot só trava a mira com uma arma na mão: qualquer Tool equipada (filha direta do personagem).
+-- SUPOSIÇÃO: neste jogo, "arma na mão" = Tool equipada; a faca (FACA) também conta como Tool.
+local function hasWeaponInHand()
+    local character = LocalPlayer.Character
+    return character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil
 end
 
 local function findAimTarget(camera, center)
@@ -737,6 +906,10 @@ local function stepAimbot(deltaTime)
         return
     end
     if UserInputService:GetFocusedTextBox() then
+        return
+    end
+    -- Sem arma na mão, a câmera não é tocada.
+    if not hasWeaponInHand() then
         return
     end
 
@@ -797,6 +970,12 @@ local function playerFromHit(instance)
     return nil
 end
 
+-- Shift lock: o mouse fica travado no centro da tela. SUPOSIÇÃO não medida: se o jogo travar
+-- o mouse por conta própria (primeira pessoa, por exemplo), isso também conta como shift lock.
+local function isShiftLockActive()
+    return UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+end
+
 local function stepTrigger()
     -- O botão fica pressionado por um quadro e é solto no seguinte (um clique por tiro).
     if Trigger.Pressed then
@@ -806,6 +985,12 @@ local function stepTrigger()
     local camera = workspace.CurrentCamera
     if not Config.Trigger.Enabled or not camera or not Aim.WindowFocused
         or (Main and Main.Visible) or UserInputService:GetFocusedTextBox() then
+        Trigger.TargetSince = nil
+        return
+    end
+
+    -- Centro só com o shift lock ligado; Mouse só com o shift lock desligado.
+    if (Config.Trigger.Origin == "Center") ~= isShiftLockActive() then
         Trigger.TargetSince = nil
         return
     end
@@ -955,19 +1140,22 @@ local function diagnosePlayers()
     end
 end
 
--- ═══════════════ 7b. MÓDULO ARMAS (SEM RECOIL, MUNIÇÃO INFINITA, AUTO RECARREGAR) ═══════════════
--- Varre as Tools do jogador (mochila e personagem) atrás de valores com nome parecido com recoil/munição:
--- NumberValue/IntValue/Vector3Value, atributos e tabelas retornadas por ModuleScripts (via require).
--- Guarda o valor original e devolve ao desligar. Só afeta o cliente: se o servidor controla a
--- munição, ela continua valendo lá. Não verificado neste jogo.
+-- ═══════════ 7b. MÓDULO ARMAS (SEM RECOIL, MUNIÇÃO INFINITA, AUTO RECARREGAR, RECARGA RÁPIDA) ═══════════
+-- Varre as Tools do jogador (mochila e personagem) atrás de valores com nome parecido com recoil/munição/
+-- tempo de recarga: NumberValue/IntValue/Vector3Value, atributos e tabelas retornadas por ModuleScripts
+-- (via require). Guarda o valor original e devolve ao desligar. Só afeta o cliente: se o servidor controla a
+-- munição ou o tempo de recarga, ele continua valendo lá. Não verificado neste jogo.
 
+local nameMatches, restoreWeapons, resetWeaponScan, stepWeapons, stepAutoReload, stepFastReloadAnim   -- exportados do bloco abaixo
+
+do
 local Weapons = { Slots = setmetatable({}, { __mode = "k" }), LastReload = 0 }
 
 local MAX_SLOTS_PER_TOOL = 200
 local MAX_INSTANCES_PER_TOOL = 300
 local VALUE_CLASSES = { NumberValue = true, IntValue = true, Vector3Value = true }
 
-local function nameMatches(name, patterns)
+function nameMatches(name, patterns)
     local lowered = string.lower(name)
     for _, pattern in ipairs(patterns) do
         if string.find(lowered, pattern, 1, true) then
@@ -979,6 +1167,9 @@ end
 
 local function classifyName(name, inheritedTag)
     local tag = inheritedTag
+    if nameMatches(name, Config.Weapon.ReloadTimePatterns) then
+        return "reloadtime"
+    end
     if nameMatches(name, Config.Weapon.RecoilPatterns) then
         tag = "recoil"
     elseif nameMatches(name, Config.Weapon.AmmoPatterns) then
@@ -1003,6 +1194,9 @@ local function addSlot(slots, tag, name, getter, setter)
         return
     end
     if tag == "recoil" and kind ~= "number" and kind ~= "Vector3" and kind ~= "Vector2" then
+        return
+    end
+    if tag == "reloadtime" and (kind ~= "number" or value <= 0) then
         return
     end
     slots[#slots + 1] = {
@@ -1104,7 +1298,7 @@ local function collectTools()
     return tools
 end
 
-local function restoreWeapons()
+function restoreWeapons()
     for _, slots in pairs(Weapons.Slots) do
         if slots then
             for _, slot in ipairs(slots) do
@@ -1117,15 +1311,16 @@ local function restoreWeapons()
     end
 end
 
-local function resetWeaponScan()
+function resetWeaponScan()
     restoreWeapons()
     Weapons.Slots = setmetatable({}, { __mode = "k" })
 end
 
-local function stepWeapons()
+function stepWeapons()
     local wantRecoil = Config.Weapon.NoRecoil
     local wantAmmo = Config.Weapon.InfiniteAmmo
-    if wantRecoil or wantAmmo or Config.Weapon.AutoReload then
+    local wantFast = Config.Weapon.FastReload
+    if wantRecoil or wantAmmo or wantFast or Config.Weapon.AutoReload then
         for _, tool in ipairs(collectTools()) do
             ensureSlots(tool)
         end
@@ -1134,6 +1329,7 @@ local function stepWeapons()
         if slots then
             for _, slot in ipairs(slots) do
                 local wanted = (slot.tag == "recoil" and wantRecoil) or (slot.tag == "ammo" and wantAmmo)
+                    or (slot.tag == "reloadtime" and wantFast)
                 if wanted then
                     local target = Config.Weapon.AmmoValue
                     if slot.tag == "recoil" then
@@ -1145,6 +1341,8 @@ local function stepWeapons()
                         else
                             target = 0
                         end
+                    elseif slot.tag == "reloadtime" then
+                        target = slot.original / math.max(Config.Weapon.FastReloadFactor, 1)
                     end
                     local ok, current = pcall(slot.get)
                     if ok and current ~= target then
@@ -1172,7 +1370,7 @@ local function pressReloadKey()
 end
 
 -- Recarrega quando o valor do pente (slot de munição que não é reserva/máximo) chega a 0.
-local function stepAutoReload()
+function stepAutoReload()
     if not Config.Weapon.AutoReload or not Aim.WindowFocused then
         return
     end
@@ -1199,6 +1397,25 @@ local function stepAutoReload()
             end
         end
     end
+end
+
+-- Recarga rápida (animação): acelera a faixa de animação de recarga que estiver tocando.
+-- Não muda o tempo real se o jogo controlar a recarga por temporizador.
+function stepFastReloadAnim()
+    if not Config.Weapon.FastReload then
+        return
+    end
+    local _, humanoid = getLiveCharacter(LocalPlayer)
+    local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+    if not animator then
+        return
+    end
+    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+        if nameMatches(track.Name, Config.Weapon.ReloadAnimPatterns) then
+            track:AdjustSpeed(Config.Weapon.FastReloadFactor)
+        end
+    end
+end
 end
 
 -- ═════════════════════════════ 7c. MÓDULO LOJA (COMPRAR/EQUIPAR) ═════════════════════════════
@@ -1391,6 +1608,1076 @@ local function installRecorder()
     return true
 end
 
+-- ═══════════════════════════ 7e. BOOSTER FPS E ANTI AFK ═══════════════════════════
+-- Booster FPS: reduz o custo de renderização no cliente (materiais lisos, sem texturas/decals, sem partículas,
+-- sem pós-efeitos, sem sombras, água simplificada e qualidade gráfica mínima). Todo valor alterado é guardado
+-- e devolvido ao desligar. Não medido neste jogo: o ganho real de FPS depende do mapa.
+-- Anti AFK: responde ao evento Idled do jogador com um clique virtual (VirtualUser), evitando a desconexão
+-- por inatividade do Roblox. Não cobre sistemas de AFK próprios do jogo (servidor).
+
+local setBooster, setAntiAfk   -- exportados do bloco abaixo
+
+do
+local Booster = {
+    Enabled = false, Generation = 0,
+    Originals = setmetatable({}, { __mode = "k" }),   -- [Instance] = { [propriedade] = valor original }
+    Environment = {},                                 -- { instance, property, value } (Lighting, Terrain)
+    Connections = {}, QualityLevel = nil,
+}
+
+local BOOST_DISABLE_CLASSES = {
+    ParticleEmitter = true, Trail = true, Beam = true, Smoke = true, Fire = true, Sparkles = true,
+    BloomEffect = true, BlurEffect = true, ColorCorrectionEffect = true, DepthOfFieldEffect = true,
+    SunRaysEffect = true, Clouds = true,
+}
+local BOOST_BATCH = 400   -- instâncias processadas por quadro
+
+local function boostSetting(instance, property, value)
+    if instance[property] ~= value then
+        local saved = Booster.Originals[instance]
+        if not saved then
+            saved = {}
+            Booster.Originals[instance] = saved
+        end
+        if saved[property] == nil then
+            saved[property] = instance[property]
+        end
+        instance[property] = value
+    end
+end
+
+local function boostInstance(instance)
+    if instance.Name == "AetherisHitbox" or instance:IsA("Terrain") then
+        return
+    end
+    local className = instance.ClassName
+    if BOOST_DISABLE_CLASSES[className] then
+        boostSetting(instance, "Enabled", false)
+    elseif className == "Explosion" then
+        boostSetting(instance, "Visible", false)
+    elseif className == "Atmosphere" then
+        boostSetting(instance, "Density", 0)
+    elseif instance:IsA("Decal") then   -- Decal e Texture
+        boostSetting(instance, "Transparency", 1)
+    elseif className == "SpecialMesh" then
+        boostSetting(instance, "TextureId", "")
+    elseif instance:IsA("BasePart") then
+        boostSetting(instance, "Material", Enum.Material.SmoothPlastic)
+        boostSetting(instance, "Reflectance", 0)
+        boostSetting(instance, "CastShadow", false)
+        if className == "MeshPart" then
+            boostSetting(instance, "TextureID", "")
+        end
+    end
+end
+
+local function boostEnvironment()
+    local function change(instance, property, value)
+        local ok, current = pcall(function() return instance[property] end)
+        if ok and current ~= value then
+            Booster.Environment[#Booster.Environment + 1] = { instance = instance, property = property, value = current }
+            pcall(function() instance[property] = value end)
+        end
+    end
+    change(Lighting, "GlobalShadows", false)
+    change(Lighting, "EnvironmentDiffuseScale", 0)
+    change(Lighting, "EnvironmentSpecularScale", 0)
+    local terrain = workspace:FindFirstChildOfClass("Terrain")
+    if terrain then
+        change(terrain, "WaterWaveSize", 0)
+        change(terrain, "WaterWaveSpeed", 0)
+        change(terrain, "WaterReflectance", 0)
+    end
+    if Booster.QualityLevel == nil then
+        local okQuality, current = pcall(function() return settings().Rendering.QualityLevel end)
+        if okQuality then
+            Booster.QualityLevel = current
+            pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+        end
+    end
+end
+
+local function restoreBooster()
+    for instance, saved in pairs(Booster.Originals) do
+        for property, value in pairs(saved) do
+            pcall(function() instance[property] = value end)
+        end
+    end
+    table.clear(Booster.Originals)
+    for _, record in ipairs(Booster.Environment) do
+        pcall(function() record.instance[record.property] = record.value end)
+    end
+    table.clear(Booster.Environment)
+    if Booster.QualityLevel ~= nil then
+        local original = Booster.QualityLevel
+        Booster.QualityLevel = nil
+        pcall(function() settings().Rendering.QualityLevel = original end)
+    end
+end
+
+local function boostAll(generation)
+    local processed = 0
+    for _, root in ipairs({ workspace, Lighting }) do
+        for _, instance in ipairs(root:GetDescendants()) do
+            if Booster.Generation ~= generation then
+                return
+            end
+            pcall(boostInstance, instance)
+            processed = processed + 1
+            if processed % BOOST_BATCH == 0 then
+                task.wait()
+                if Booster.Generation ~= generation then
+                    return
+                end
+            end
+        end
+    end
+end
+
+function setBooster(enabled)
+    enabled = enabled == true
+    if Booster.Enabled == enabled then
+        return
+    end
+    Booster.Enabled = enabled
+    Booster.Generation = Booster.Generation + 1
+    for _, connection in ipairs(Booster.Connections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(Booster.Connections)
+    if not enabled then
+        restoreBooster()
+        return
+    end
+    local generation = Booster.Generation
+    local function onAdded(instance)
+        if Booster.Enabled and Booster.Generation == generation then
+            pcall(boostInstance, instance)
+        end
+    end
+    Booster.Connections[1] = workspace.DescendantAdded:Connect(onAdded)
+    Booster.Connections[2] = Lighting.DescendantAdded:Connect(onAdded)
+    boostEnvironment()
+    task.spawn(boostAll, generation)
+end
+
+local AntiAfk = { Connection = nil }
+
+-- Retorna false se o serviço não estiver disponível.
+function setAntiAfk(enabled)
+    if enabled then
+        if AntiAfk.Connection then
+            return true
+        end
+        local okService, virtualUser = pcall(function() return game:GetService("VirtualUser") end)
+        if not okService or not virtualUser then
+            return false
+        end
+        AntiAfk.Connection = LocalPlayer.Idled:Connect(function()
+            pcall(function()
+                virtualUser:CaptureController()
+                virtualUser:ClickButton2(Vector2.new())
+            end)
+        end)
+        return true
+    end
+    if AntiAfk.Connection then
+        AntiAfk.Connection:Disconnect()
+        AntiAfk.Connection = nil
+    end
+    return true
+end
+end
+
+-- ═════════════════════ 7f. CONFIGURAÇÕES SALVAS (ARQUIVOS DO EXECUTOR) ═════════════════════
+-- Cada configuração é um arquivo JSON em AetherisEB/configs/<nome>.json (pasta de trabalho do executor).
+-- AetherisEB/autoload.txt guarda o nome da última configuração salva ou carregada; ela é carregada
+-- sozinha ao executar o script. Só os valores do Schema são lidos e cada um é validado (tipo, faixa, opção).
+-- Não verificado neste jogo: depende de writefile/readfile/isfile/isfolder/makefolder do executor
+-- (listfiles para a lista, delfile para excluir).
+-- A velocidade dos exercícios mudou de escala na 1.9.12 (0,0 = normal; antes 1,0 = normal): arquivos salvos
+-- sem "exerciseSpeedScale = 2" não restauram a velocidade. Chaves antigas que não estão mais no Schema
+-- (ex.: Exercise.AnswerDelaySeconds, Exercise.HitShrink) são simplesmente ignoradas ao carregar.
+
+local Persist, fsReady   -- exportados do bloco abaixo
+
+do
+local Schema = {
+    { "Esp", "Enabled", "bool" }, { "Esp", "Box", "bool" }, { "Esp", "Health", "bool" },
+    { "Esp", "Chams", "bool" }, { "Esp", "Lines", "bool" }, { "Esp", "Skeleton", "bool" },
+    { "Esp", "Name", "bool" }, { "Esp", "Distance", "bool" }, { "Esp", "MaxDistance", "num", 100, 3000 },
+    { "Team", "Enabled", "bool" },
+    { "Aimbot", "Enabled", "bool" }, { "Aimbot", "ShowFov", "bool" }, { "Aimbot", "FovRadius", "num", 20, 600 },
+    { "Aimbot", "Smoothing", "num", 0, 0.95 },
+    { "Aimbot", "TargetPart", "enum", { "Head", "HumanoidRootPart" } },
+    { "Aimbot", "Origin", "enum", { "Center", "Mouse" } },
+    { "Trigger", "Enabled", "bool" }, { "Trigger", "DelayMs", "num", 1, 200 },
+    { "Trigger", "Origin", "enum", { "Mouse", "Center" } },
+    { "Hitbox", "Enabled", "bool" }, { "Hitbox", "Size", "num", 2, 15 }, { "Hitbox", "Transparency", "num", 0, 1 },
+    { "Hitbox", "Shape", "enum", { "Block", "Ball" } },
+    { "Weapon", "NoRecoil", "bool" }, { "Weapon", "InfiniteAmmo", "bool" }, { "Weapon", "AutoReload", "bool" },
+    { "Weapon", "FastReload", "bool" }, { "Weapon", "FastReloadFactor", "num", 2, 10 },
+    -- Exercícios: só o tipo e a velocidade são salvos; "Enabled" nunca é restaurado (não inicia sozinho).
+    { "Exercise", "Type", "enum", { "JumpingJack", "PushUp", "PullUp" } },
+    { "Exercise", "Speed", "num", 0, 2 },
+    { "Player", "FlyEnabled", "bool" }, { "Player", "FlySpeed", "num", 1, 100 },
+    { "Player", "WalkSpeedEnabled", "bool" }, { "Player", "WalkSpeed", "num", 1, 100 },
+    { "Player", "JumpEnabled", "bool" }, { "Player", "JumpPower", "num", 1, 100 },
+    { "Player", "GravityEnabled", "bool" }, { "Player", "Gravity", "num", 0, 100 },
+    { "Player", "InfiniteJump", "bool" }, { "Player", "Noclip", "bool" },
+    { "Misc", "BoosterFps", "bool" }, { "Misc", "AntiAfk", "bool" },
+}
+local PALETTE_KEYS = { "Esp", "Fov", "Hitbox" }
+local MAX_CONFIG_BYTES = 65536
+local MAX_LISTED_CONFIGS = 100
+
+Persist = {
+    Folder = "AetherisEB", Configs = "AetherisEB/configs", Pointer = "AetherisEB/autoload.txt",
+    Selected = nil, AfterLoad = nil,
+}
+
+function fsReady()
+    return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+        and type(isfolder) == "function" and type(makefolder) == "function"
+end
+
+-- Nome válido: até 32 caracteres entre letras, números, espaço, "_" e "-" (acentos permitidos).
+local function cleanConfigName(raw)
+    if type(raw) ~= "string" then
+        return nil
+    end
+    local name = string.gsub(raw, "[^%w%s_%-\128-\255]", "")
+    name = string.gsub(name, "^%s+", "")
+    name = string.gsub(name, "%s+$", "")
+    local length = utf8.len(name)
+    if name == "" or not length or length > 32 then
+        return nil
+    end
+    return name
+end
+
+local function configPath(name)
+    return Persist.Configs .. "/" .. name .. ".json"
+end
+
+local function ensureFolders()
+    for _, folder in ipairs({ Persist.Folder, Persist.Configs }) do
+        if not isfolder(folder) then
+            makefolder(folder)
+        end
+    end
+end
+
+local function colorName(color)
+    for _, option in ipairs(BasicColors) do
+        if option.color == color then
+            return option.name
+        end
+    end
+    return nil
+end
+
+-- Aplica só valores válidos do arquivo. Retorna quantos foram aplicados e quantos ignorados.
+local function applyConfigData(data)
+    local applied, skipped = 0, 0
+    for _, entry in ipairs(Schema) do
+        local section, key, kind = entry[1], entry[2], entry[3]
+        local value = data.values[section .. "." .. key]
+        if section == "Exercise" and key == "Speed" and data.exerciseSpeedScale ~= 2 then
+            value = nil   -- arquivo antigo: 1,0 era o normal; na escala nova viraria 3x mais rápido
+        end
+        if value ~= nil then
+            local good = nil
+            if kind == "bool" then
+                if type(value) == "boolean" then
+                    good = value
+                end
+            elseif kind == "num" then
+                if type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge then
+                    good = math.clamp(value, entry[4], entry[5])
+                end
+            elseif kind == "enum" then
+                if type(value) == "string" and table.find(entry[4], value) then
+                    good = value
+                end
+            end
+            if good ~= nil then
+                Config[section][key] = good
+                applied = applied + 1
+            else
+                skipped = skipped + 1
+            end
+        end
+    end
+    if type(data.palette) == "table" then
+        for _, key in ipairs(PALETTE_KEYS) do
+            local name = data.palette[key]
+            local color = type(name) == "string" and basicColor(name) or nil
+            if color then
+                Palette[key] = color
+                applied = applied + 1
+            elseif name ~= nil then
+                skipped = skipped + 1
+            end
+        end
+    end
+    if type(data.menuKey) == "string" then
+        local okKey, keyCode = pcall(function() return Enum.KeyCode[data.menuKey] end)
+        if okKey and typeof(keyCode) == "EnumItem" and keyCode.EnumType == Enum.KeyCode
+            and keyCode ~= Enum.KeyCode.Unknown then
+            MenuKey = keyCode
+            applied = applied + 1
+        else
+            skipped = skipped + 1
+        end
+    end
+    return applied, skipped
+end
+
+-- Faz o runtime refletir os valores carregados (os módulos já leem Config a cada quadro).
+local function reconcileRuntime()
+    setBooster(Config.Misc.BoosterFps)
+    if not setAntiAfk(Config.Misc.AntiAfk) then
+        Config.Misc.AntiAfk = false
+    end
+    if not Config.Trigger.Enabled then
+        releaseTrigger()
+    end
+end
+
+function Persist.Save(rawName)
+    if not fsReady() then
+        return false, "Este executor não oferece writefile/readfile: não é possível salvar."
+    end
+    local name = cleanConfigName(rawName)
+    if not name then
+        return false, "Nome inválido: use até 32 letras, números, espaço, _ ou -."
+    end
+    local values = {}
+    for _, entry in ipairs(Schema) do
+        values[entry[1] .. "." .. entry[2]] = Config[entry[1]][entry[2]]
+    end
+    local palette = {}
+    for _, key in ipairs(PALETTE_KEYS) do
+        palette[key] = colorName(Palette[key])
+    end
+    local okEncode, json = pcall(function()
+        return HttpService:JSONEncode({ format = 1, values = values, palette = palette, menuKey = MenuKey.Name, exerciseSpeedScale = 2 })
+    end)
+    if not okEncode then
+        return false, "Falha ao montar o arquivo: " .. tostring(json)
+    end
+    local path = configPath(name)
+    local existed = false
+    local okWrite, err = pcall(function()
+        ensureFolders()
+        existed = isfile(path)
+        writefile(path, json)
+        writefile(Persist.Pointer, name)
+    end)
+    if not okWrite then
+        return false, "Falha ao gravar: " .. tostring(err)
+    end
+    Persist.Selected = name
+    return true, (existed and "Configuração sobrescrita: " or "Configuração salva: ") .. name
+end
+
+function Persist.Load(rawName)
+    if not fsReady() then
+        return false, "Este executor não oferece writefile/readfile: não é possível carregar."
+    end
+    local name = cleanConfigName(rawName)
+    if not name then
+        return false, "Nome inválido."
+    end
+    local path = configPath(name)
+    local okRead, raw = pcall(function()
+        if not isfile(path) then
+            return nil
+        end
+        return readfile(path)
+    end)
+    if not okRead then
+        return false, "Falha ao ler: " .. tostring(raw)
+    end
+    if raw == nil then
+        return false, "Configuração \"" .. name .. "\" não encontrada."
+    end
+    if type(raw) ~= "string" or #raw > MAX_CONFIG_BYTES then
+        return false, "Arquivo inválido ou grande demais."
+    end
+    local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
+    if not okDecode or type(data) ~= "table" or type(data.values) ~= "table" then
+        return false, "Arquivo corrompido: não é uma configuração do Aetheris."
+    end
+    local applied, skipped = applyConfigData(data)
+    reconcileRuntime()
+    Persist.Selected = name
+    pcall(function()
+        ensureFolders()
+        writefile(Persist.Pointer, name)
+    end)
+    if Persist.AfterLoad then
+        pcall(Persist.AfterLoad)
+    end
+    local suffix = ""
+    if skipped > 0 then
+        suffix = string.format(", %d ignorados", skipped)
+    end
+    return true, string.format("Carregada: %s (%d valores%s).", name, applied, suffix)
+end
+
+-- Carrega a última configuração usada, se houver. Roda antes de a interface ser criada.
+function Persist.LoadStartup()
+    if not fsReady() then
+        return
+    end
+    local ok, name = pcall(function()
+        if isfile(Persist.Pointer) then
+            return readfile(Persist.Pointer)
+        end
+        return nil
+    end)
+    if ok and type(name) == "string" and name ~= "" then
+        local loaded, message = Persist.Load(name)
+        if not loaded then
+            warn("[Aetheris CONFIG] " .. message)
+        end
+    end
+end
+
+function Persist.List()
+    local names = {}
+    if fsReady() and type(listfiles) == "function" then
+        pcall(function()
+            ensureFolders()
+            for _, path in ipairs(listfiles(Persist.Configs)) do
+                local name = string.match(path, "([^/\\]+)%.json$")
+                if name and #names < MAX_LISTED_CONFIGS then
+                    names[#names + 1] = name
+                end
+            end
+        end)
+    end
+    table.sort(names, function(a, b) return string.lower(a) < string.lower(b) end)
+    return names
+end
+
+function Persist.Delete(rawName)
+    if not fsReady() or type(delfile) ~= "function" then
+        return false, "Este executor não oferece delfile: não é possível excluir."
+    end
+    local name = cleanConfigName(rawName)
+    if not name then
+        return false, "Selecione uma configuração salva."
+    end
+    local okDelete, err = pcall(function()
+        local path = configPath(name)
+        if not isfile(path) then
+            error("o arquivo não existe", 0)
+        end
+        delfile(path)
+        if isfile(Persist.Pointer) and cleanConfigName(readfile(Persist.Pointer)) == name then
+            delfile(Persist.Pointer)
+        end
+    end)
+    if not okDelete then
+        return false, "Falha ao excluir: " .. tostring(err)
+    end
+    if Persist.Selected == name then
+        Persist.Selected = nil
+    end
+    return true, "Configuração excluída: " .. name
+end
+end
+
+-- ═════════ 7g. MÓDULO EXERCÍCIOS (INÍCIO AUTOMÁTICO + RESPOSTA AOS BOTÕES DO JOGO) ═════════
+-- MEDIDO (prints do Explorer): menu PlayerGui.AtividadesFisicas.Main.Background.Buttons (Polichinelos, Barras,
+-- Flexões); animações Polichinelos, Flexões e FlexõesIdle; Remotes.Polichinelos existe (argumentos NÃO medidos).
+-- MEDIDO no vídeo: o jogo desenha um botão circular em posição aleatória; ele aparece pequeno, cresce até o maior
+-- tamanho (~0,5 s) e encolhe devagar até sumir, ~2,5 s depois de aparecer (aproximado, ±0,3 s; o vídeo tem taxa de
+-- quadros variável). NÃO há medida de quando o jogo aceita o acerto.
+-- INFORMADO pelo usuário: no PC as teclas são Q e E; no celular o botão diz "Tap".
+-- NÃO MEDIDO: classe/caminho do botão de resposta; janela de tempo em que o jogo aceita o acerto.
+--
+-- Como funciona (v1.9.14):
+--   1. Todo TextLabel/TextButton da PlayerGui entra em Exercise.Texts (evento DescendantAdded + revarredura a cada
+--      RESCAN_SECONDS, para não perder botões que o evento não entregou).
+--   2. A cada quadro, cada texto visível cujo conteúdo (ContentText, sem marcação RichText) seja q, e ou tap vira
+--      uma "aparição" acompanhada em Exercise.Tracked.
+--   3. Uma aparição é respondida exatamente uma vez, depois de BaseAnswerSeconds / (1 + Speed) desde que apareceu
+--      (nunca antes de StableSeconds com o texto igual).
+--   4. Uma aparição vira "nova" quando o texto muda, o centro pula mais de PROMPT_JUMP_PIXELS ou o botão volta a
+--      crescer depois de já ter encolhido (o crescimento do início da vida do botão nunca conta). Sumir da tela
+--      também encerra a aparição. Não há mais limites de tempo para reativar.
+--   5. PC: pressiona a tecla escrita no botão. Celular (ou texto "tap"): clica no centro do botão.
+-- NÃO VERIFICADO NO JOGO: nada disto foi executado dentro do jogo; a hora certa de apertar é propriedade do jogo.
+
+local EXERCISES, Exercise, setExerciseStatus, setExerciseActive, releaseExerciseKeys, stepExercise
+local Unloaded = false
+
+do
+EXERCISES = {
+    { value = "JumpingJack", label = "Polichinelos", button = "polichinelo",
+      patterns = { "polichinelos", "polichinelo", "jumpingjack", "jumping_jack", "jumping jack" } },
+    { value = "PushUp", label = "Flexões", button = "flex",
+      patterns = { "flexões", "flexoes", "flexão", "flexao", "pushup", "push_up", "push-up", "push up" } },
+    { value = "PullUp", label = "Barras", button = "barra",
+      patterns = { "barras", "barra", "pullup", "pull_up", "pull-up", "pull up", "chinup" } },
+}
+
+local MAX_PROMPT_CANDIDATES = 4000
+local MAX_PROMPT_CHARS = 24
+local START_RETRY_SECONDS = 1
+local RESCAN_SECONDS = 1.5
+local PROMPT_JUMP_PIXELS = 120   -- centro que pula mais que isso = botão novo
+local SHRINK_RATIO = 0.85        -- o botão já encolheu pelo menos 15% do maior tamanho...
+local REGROW_RATIO = 1.3         -- ...e depois cresceu mais de 30% sobre o menor tamanho = botão novo no mesmo lugar
+local MOVING_SECONDS = 0.5       -- "ainda se mexe" = mudou de tamanho/lugar/transparência nos últimos 0,5 s
+
+Exercise = {
+    NextStart = 0, StartPending = false, Hint = nil, Pressed = {}, PressId = 0, Diag = nil,
+    Texts = setmetatable({}, { __mode = "k" }),     -- [TextLabel/TextButton da PlayerGui] = true
+    Tracked = setmetatable({}, { __mode = "k" }),   -- [label] = aparição (ver newAppearance)
+    Detected = 0, Answered = 0, Missed = 0, Restarts = 0, LastActivityAt = 0, LastRescan = 0,
+    CacheReady = false, StatusLabel = nil, LastStatus = nil,
+    Available = VirtualInputManager ~= nil,
+}
+
+function setExerciseStatus(text)
+    if Exercise.LastStatus == text then
+        return
+    end
+    Exercise.LastStatus = text
+    if Exercise.StatusLabel and Exercise.StatusLabel.Parent then
+        Exercise.StatusLabel.Text = text
+    end
+end
+
+-- Fator da velocidade: 0,0 -> 1 (normal); 2,0 -> 3 (a resposta sai em um terço do atraso normal).
+local function speedFactor()
+    return 1 + math.clamp(Config.Exercise.Speed, 0, 2)
+end
+
+local function counters()
+    return string.format("(detectados %d, respondidos %d, perdidos %d, reinícios %d)",
+        Exercise.Detected, Exercise.Answered, Exercise.Missed, Exercise.Restarts)
+end
+
+local function playerGui()
+    return LocalPlayer:FindFirstChildOfClass("PlayerGui")
+end
+
+local function isTextObject(instance)
+    return instance:IsA("TextLabel") or instance:IsA("TextButton")
+end
+
+local function exerciseByValue(value)
+    for _, exercise in ipairs(EXERCISES) do
+        if exercise.value == value then
+            return exercise
+        end
+    end
+    return nil
+end
+
+local function addTextObjects(gui)
+    local count = 0
+    for _, descendant in ipairs(gui:GetDescendants()) do
+        if isTextObject(descendant) then
+            count = count + 1
+            if count > MAX_PROMPT_CANDIDATES then
+                break
+            end
+            Exercise.Texts[descendant] = true
+        end
+    end
+end
+
+-- Guarda os textos da PlayerGui e acompanha os novos por DescendantAdded. A primeira chamada com a PlayerGui
+-- disponível monta o cache; falha (false) enquanto a PlayerGui não existir.
+local function ensureTextCache()
+    if Exercise.CacheReady then
+        return true
+    end
+    local gui = playerGui()
+    if not gui then
+        return false
+    end
+    Exercise.CacheReady = true
+    addTextObjects(gui)
+    track(gui.DescendantAdded:Connect(function(descendant)
+        if isTextObject(descendant) then
+            Exercise.Texts[descendant] = true
+        end
+    end))
+    return true
+end
+
+local function rescanTexts()
+    local gui = playerGui()
+    if gui then
+        addTextObjects(gui)
+    end
+end
+
+-- Visível de verdade: o elemento e todos os ancestrais ligados, tamanho mínimo, fora do menu do script
+-- e fora dos avisos de ProximityPrompt (que usam a tecla E para interagir).
+local function isGuiShown(object)
+    local node = object
+    while node and node ~= game do
+        if node == MenuGui or node == OverlayGui or node.Name == "ProximityPrompts" then
+            return false
+        end
+        if node:IsA("GuiObject") then
+            if not node.Visible then
+                return false
+            end
+        elseif node:IsA("LayerCollector") then
+            if not node.Enabled then
+                return false
+            end
+        end
+        node = node.Parent
+    end
+    return object.AbsoluteSize.X >= 4 and object.AbsoluteSize.Y >= 4
+end
+
+local function isShown(label)
+    return isGuiShown(label) and label.TextTransparency < 0.95
+end
+
+-- Minúsculas e só letras/números do texto como aparece na tela (ContentText já tira a marcação RichText):
+-- "[Q]", "Q!", "<b>Q</b>" e "TAP!" viram "q" e "tap". Textos longos são ignorados.
+local function promptText(label)
+    local raw = label.ContentText
+    if raw == "" then
+        raw = label.Text
+    end
+    if #raw > MAX_PROMPT_CHARS then
+        return ""
+    end
+    return string.lower((string.gsub(raw, "[^%w]", "")))
+end
+
+local function isPromptText(text)
+    return text ~= "" and table.find(Config.Exercise.Prompts, text) ~= nil
+end
+
+-- Botão do exercício no menu de atividades do jogo (caminho medido). O nome é comparado por trecho
+-- ("polichinelo", "flex", "barra") para não depender da forma exata dos acentos.
+local function findStartButton(exercise)
+    local gui = playerGui()
+    local activities = gui and gui:FindFirstChild("AtividadesFisicas")
+    local main = activities and activities:FindFirstChild("Main")
+    local background = main and main:FindFirstChild("Background")
+    local buttons = background and background:FindFirstChild("Buttons")
+    if not buttons then
+        return nil
+    end
+    for _, child in ipairs(buttons:GetChildren()) do
+        if child:IsA("GuiObject") and string.find(string.lower(child.Name), exercise.button, 1, true) then
+            return child
+        end
+    end
+    return nil
+end
+
+local function releaseExerciseKey(key)
+    if Exercise.Pressed[key] then
+        Exercise.Pressed[key] = nil
+        if VirtualInputManager then
+            pcall(function() VirtualInputManager:SendKeyEvent(false, key, false, game) end)
+        end
+    end
+end
+
+function releaseExerciseKeys()
+    for key in pairs(Exercise.Pressed) do
+        releaseExerciseKey(key)
+    end
+end
+
+-- Pressiona a tecla e a solta depois de Config.Exercise.KeyHoldSeconds (o jogo precisa ver a tecla por pelo menos um quadro).
+-- Se a mesma tecla ainda estiver pressionada da resposta anterior, solta antes de pressionar de novo.
+-- Cada pressão tem um número: o soltar atrasado só age se a tecla ainda for a pressão que o agendou.
+local function pressKey(key)
+    if not VirtualInputManager then
+        return false
+    end
+    releaseExerciseKey(key)
+    if not pcall(function() VirtualInputManager:SendKeyEvent(true, key, false, game) end) then
+        return false
+    end
+    Exercise.PressId = Exercise.PressId + 1
+    local id = Exercise.PressId
+    Exercise.Pressed[key] = id
+    task.delay(Config.Exercise.KeyHoldSeconds, function()
+        if Exercise.Pressed[key] == id then
+            releaseExerciseKey(key)
+        end
+    end)
+    return true
+end
+
+local function clickAt(position)
+    if not VirtualInputManager then
+        return false
+    end
+    local x, y = position.X, position.Y
+    if not pcall(function() VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0) end) then
+        return false
+    end
+    task.delay(0.04, function()
+        pcall(function() VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0) end)
+    end)
+    return true
+end
+
+-- Centro do elemento em coordenadas de tela (soma a barra superior quando o ScreenGui não a ignora).
+local function screenCenter(object)
+    local center = object.AbsolutePosition + object.AbsoluteSize / 2
+    local screenGui = object:FindFirstAncestorWhichIsA("ScreenGui")
+    if screenGui and not screenGui.IgnoreGuiInset then
+        center = center + GuiService:GetGuiInset()
+    end
+    return center
+end
+
+-- Elemento que realmente recebe o clique: o primeiro botão (TextButton/ImageButton) do texto até 4 níveis acima.
+local function clickTarget(label)
+    local node = label
+    for _ = 1, 4 do
+        if not node or not node:IsA("GuiObject") then
+            break
+        end
+        if node:IsA("GuiButton") then
+            return node
+        end
+        node = node.Parent
+    end
+    return label
+end
+
+-- O menu do script (MenuGui ignora a barra superior, então Main.AbsolutePosition já é coordenada de tela)
+-- engoliria o clique virtual se estivesse por cima do botão do jogo.
+local function pointOverMenu(point)
+    if not Main or not Main.Visible then
+        return false
+    end
+    local position, size = Main.AbsolutePosition, Main.AbsoluteSize
+    return point.X >= position.X and point.X <= position.X + size.X
+        and point.Y >= position.Y and point.Y <= position.Y + size.Y
+end
+
+-- Só conta como "perdido" uma aparição que chegou a ser detectada (texto estável) e acabou sem resposta.
+local function retire(label)
+    local appearance = Exercise.Tracked[label]
+    if not appearance then
+        return
+    end
+    Exercise.Tracked[label] = nil
+    if appearance.counted and not appearance.answered then
+        Exercise.Missed = Exercise.Missed + 1
+    end
+end
+
+local function newAppearance(text, now, center, width, transparency)
+    return {
+        text = text, firstSeen = now, center = center, width = width, transparency = transparency,
+        maxWidth = width, minWidth = width, shrunk = false, lastChange = now,
+        counted = false, answered = false, answeredAt = nil,
+    }
+end
+
+-- Atualiza o acompanhamento de todos os botões de resposta visíveis. Retorna a aparição vencida (texto estável e
+-- atraso cumprido) mais antiga, ou nil. Com seeding = true marca o que já está na tela como respondido.
+local function observePrompts(now, seeding)
+    local bestLabel, bestEntry, bestDue = nil, nil, math.huge
+    local latency = math.max(Config.Exercise.StableSeconds, Config.Exercise.BaseAnswerSeconds / speedFactor())
+    for label in pairs(Exercise.Texts) do
+        if not label.Parent then
+            retire(label)
+            Exercise.Texts[label] = nil
+        else
+            local text = promptText(label)
+            local entry = Exercise.Tracked[label]
+            if isPromptText(text) and isShown(label) then
+                local center = screenCenter(label)
+                local width = label.AbsoluteSize.X
+                local transparency = label.TextTransparency
+                if entry then
+                    local jumped = (entry.center - center).Magnitude > PROMPT_JUMP_PIXELS
+                    local regrown = entry.shrunk and width > entry.minWidth * REGROW_RATIO + 2
+                    if entry.text ~= text or jumped or regrown then
+                        retire(label)
+                        entry = nil
+                    end
+                end
+                if not entry then
+                    entry = newAppearance(text, now, center, width, transparency)
+                    if seeding then
+                        entry.counted, entry.answered, entry.answeredAt = true, true, now
+                    end
+                    Exercise.Tracked[label] = entry
+                else
+                    if math.abs(width - entry.width) > 1 or (entry.center - center).Magnitude > 1
+                        or math.abs(transparency - entry.transparency) > 0.02 then
+                        entry.lastChange = now
+                    end
+                    entry.center = center
+                    entry.width = width
+                    entry.transparency = transparency
+                    if width > entry.maxWidth then
+                        entry.maxWidth = width
+                    end
+                end
+                if not entry.shrunk and width < entry.maxWidth * SHRINK_RATIO then
+                    entry.shrunk = true
+                    entry.minWidth = width
+                elseif entry.shrunk and width < entry.minWidth then
+                    entry.minWidth = width
+                end
+                if not entry.answered then
+                    if not entry.counted and now - entry.firstSeen >= Config.Exercise.StableSeconds then
+                        entry.counted = true
+                        Exercise.Detected = Exercise.Detected + 1
+                    end
+                    local due = entry.firstSeen + latency
+                    if entry.counted and now >= due and due < bestDue then
+                        bestLabel, bestEntry, bestDue = label, entry, due
+                    end
+                end
+            elseif entry then
+                retire(label)
+            end
+        end
+    end
+    return bestLabel, bestEntry
+end
+
+-- Diagnóstico para o status do vigia: textos curtos visíveis que NÃO são botões reconhecidos (para descobrir uma
+-- letra que o jogo pede e o script ignora).
+local function listShortTexts()
+    local found = {}
+    for label in pairs(Exercise.Texts) do
+        if #found < 5 and label.Parent and #label.Text >= 1 and #label.Text <= 4
+            and not string.match(label.Text, "^%d+$")
+            and not isPromptText(promptText(label)) and isShown(label) then
+            found[#found + 1] = string.format("\"%s\" em %s", label.Text, string.sub(label:GetFullName(), -48))
+        end
+    end
+    if #found == 0 then
+        return nil
+    end
+    return table.concat(found, "; ")
+end
+
+local function seedPrompts()
+    table.clear(Exercise.Tracked)
+    observePrompts(os.clock(), true)
+end
+
+-- "q" -> Enum.KeyCode.Q, "e" -> Enum.KeyCode.E; "tap" (mais de uma letra) não é tecla.
+local function keyFromText(text)
+    if #text ~= 1 or not string.match(text, "%a") then
+        return nil
+    end
+    local ok, keyCode = pcall(function() return Enum.KeyCode[string.upper(text)] end)
+    if ok and typeof(keyCode) == "EnumItem" then
+        return keyCode
+    end
+    return nil
+end
+
+-- Retorna { [valor do exercício] = true } com os exercícios cujas animações estão tocando.
+-- A animação "FlexõesIdle" (espera entre repetições) conta como exercício em curso.
+local function playingExercises(humanoid)
+    local found = {}
+    local animator = humanoid:FindFirstChildOfClass("Animator")
+    if not animator then
+        return found
+    end
+    for _, animationTrack in ipairs(animator:GetPlayingAnimationTracks()) do
+        for _, exercise in ipairs(EXERCISES) do
+            if nameMatches(animationTrack.Name, exercise.patterns) then
+                found[exercise.value] = true
+            end
+        end
+    end
+    return found
+end
+
+function setExerciseActive(enabled)
+    Exercise.NextStart = 0
+    Exercise.StartPending = enabled
+    Exercise.Hint = nil
+    Exercise.Diag = nil
+    Exercise.Detected, Exercise.Answered, Exercise.Missed, Exercise.Restarts = 0, 0, 0, 0
+    Exercise.LastActivityAt = os.clock()
+    if not enabled then
+        releaseExerciseKeys()
+        table.clear(Exercise.Tracked)
+        setExerciseStatus("Exercício desativado.")
+    elseif not Exercise.Available then
+        setExerciseStatus("VirtualInputManager indisponível: o script não consegue enviar tecla nem clique.")
+    elseif not ensureTextCache() then
+        setExerciseStatus("PlayerGui indisponível: não foi possível procurar os botões do jogo.")
+    else
+        setExerciseStatus("Exercício ativo: procurando o botão do exercício no menu do jogo.")
+    end
+    if enabled and Exercise.CacheReady then
+        seedPrompts()
+    end
+end
+
+-- Ao renascer, o exercício escolhido é iniciado de novo (só se o automático estiver ligado).
+track(LocalPlayer.CharacterAdded:Connect(function()
+    Exercise.LastActivityAt = os.clock()
+    Exercise.StartPending = Config.Exercise.Enabled
+    Exercise.NextStart = 0
+    Exercise.Hint = nil
+end))
+
+local function tryStartExercise(selected, now)
+    if now < Exercise.NextStart then
+        return
+    end
+    Exercise.NextStart = now + START_RETRY_SECONDS
+    local button = findStartButton(selected)
+    if not button or not isGuiShown(button) then
+        Exercise.Hint = "Abra o menu de atividades do jogo: o botão de " .. selected.label .. " não está visível."
+        return
+    end
+    local center = screenCenter(button)
+    if pointOverMenu(center) then
+        Exercise.Hint = "Feche ou mova o menu do script: ele cobre o botão de " .. selected.label .. " do jogo."
+        return
+    end
+    if clickAt(center) then
+        Exercise.StartPending = false
+        Exercise.Hint = nil
+        Exercise.LastActivityAt = os.clock()
+        setExerciseStatus(string.format("Clicou em %s no menu do jogo (%d, %d).", selected.label,
+            math.floor(center.X + 0.5), math.floor(center.Y + 0.5)))
+    else
+        Exercise.Hint = "Falha ao enviar o clique (VirtualInputManager recusou)."
+    end
+end
+
+function stepExercise()
+    if not Config.Exercise.Enabled or not Config.Exercise.Type then
+        return
+    end
+    if not ensureTextCache() then
+        return
+    end
+    local now = os.clock()
+    if not Aim.WindowFocused then
+        Exercise.LastActivityAt = now
+        setExerciseStatus("Pausado: a janela do Roblox está sem foco. Clique no jogo. " .. counters())
+        return
+    end
+    if UserInputService:GetFocusedTextBox() then
+        Exercise.LastActivityAt = now
+        setExerciseStatus("Pausado: uma caixa de texto está com foco. Clique no jogo. " .. counters())
+        return
+    end
+    local selected = exerciseByValue(Config.Exercise.Type)
+    if not selected then
+        return
+    end
+    local _, humanoid = getLiveCharacter(LocalPlayer)
+    if not humanoid then
+        Exercise.LastActivityAt = now
+        setExerciseStatus("Pausado: personagem indisponível (morto ou carregando). " .. counters())
+        return
+    end
+
+    if now - Exercise.LastRescan >= RESCAN_SECONDS then
+        Exercise.LastRescan = now
+        rescanTexts()
+    end
+
+    local playing = playingExercises(humanoid)
+
+    -- Vigia: sem atividade por StallSeconds, libera os botões já respondidos que ainda se mexem (botão reaproveitado)
+    -- e reinicia o exercício se a animação dele não estiver tocando. Texto parado na tela nunca é liberado.
+    if now - Exercise.LastActivityAt >= Config.Exercise.StallSeconds then
+        Exercise.LastActivityAt = now
+        Exercise.Restarts = Exercise.Restarts + 1
+        Exercise.Diag = listShortTexts()
+        for tracked, appearance in pairs(Exercise.Tracked) do
+            if appearance.answered and now - appearance.lastChange <= MOVING_SECONDS then
+                Exercise.Tracked[tracked] = nil
+            end
+        end
+        if not playing[selected.value] then
+            Exercise.StartPending = true
+            Exercise.NextStart = 0
+        end
+    end
+    if Exercise.StartPending then
+        if playing[selected.value] then
+            Exercise.StartPending = false
+            Exercise.Hint = nil
+        else
+            tryStartExercise(selected, now)
+        end
+    end
+
+    local label, entry = observePrompts(now, false)
+    if not label then
+        local waiting = (Exercise.StartPending and Exercise.Hint)
+            or "Exercício ativo: aguardando o botão do jogo aparecer."
+        if not Exercise.StartPending and not playing[selected.value] then
+            waiting = waiting .. " A animação de " .. selected.label
+                .. " não foi detectada: o jogo pode ter encerrado o exercício."
+        end
+        if Exercise.Diag then
+            waiting = waiting .. " Textos curtos na tela que o script não reconhece: " .. Exercise.Diag .. "."
+        end
+        setExerciseStatus(waiting .. " " .. counters())
+        return
+    end
+
+    local text = entry.text
+    local key = UserInputService.KeyboardEnabled and keyFromText(text) or nil
+    local center = nil
+    if not key then
+        center = screenCenter(clickTarget(label))
+        if pointOverMenu(center) then
+            setExerciseStatus("Feche ou mova o menu do script: ele cobre o botão \"" .. text .. "\" do jogo.")
+            return
+        end
+    end
+
+    entry.answered = true
+    entry.answeredAt = now
+    Exercise.Diag = nil
+    Exercise.LastActivityAt = now
+    local done
+    if key then
+        done = pressKey(key)
+    else
+        done = clickAt(center)
+    end
+    if done then
+        Exercise.Answered = Exercise.Answered + 1
+        local elapsed = math.floor((now - entry.firstSeen) * 1000 + 0.5)
+        if key then
+            setExerciseStatus(string.format("Pressionou %s %d ms depois que o botão apareceu %s.",
+                key.Name, elapsed, counters()))
+        else
+            setExerciseStatus(string.format("Clicou em \"%s\" (%d, %d) %d ms depois que o botão apareceu %s.",
+                text, math.floor(center.X + 0.5), math.floor(center.Y + 0.5), elapsed, counters()))
+        end
+    else
+        setExerciseStatus("Falha ao enviar o toque (VirtualInputManager recusou).")
+    end
+end
+end
+
 -- ═════════════════════════════════ 8. MÓDULO PLAYER ═════════════════════════════════
 
 local Movement = {
@@ -1580,7 +2867,6 @@ end
 
 -- ═══════════════════════════════════ 9. DESCARREGAMENTO ═══════════════════════════════════
 
-local Unloaded = false
 local Api = { Name = HUB_NAME, Version = VERSION, Config = Config, Palette = Palette, Shop = Shop }
 
 local function unload()
@@ -1594,10 +2880,14 @@ local function unload()
     end
     table.clear(Connections)
     Recorder.Enabled = false
+    Config.Exercise.Enabled = false
+    releaseExerciseKeys()
     releaseTrigger()
     restoreWeapons()
     restoreAllHitboxes()
     restoreMovement()
+    setAntiAfk(false)
+    setBooster(false)
     for player in pairs(Esp.Entries) do
         removeEspFor(player)
     end
@@ -1610,6 +2900,9 @@ local function unload()
 end
 Api.Unload = unload
 Env.AetherisEB = Api
+
+-- Carrega a última configuração usada ANTES de criar a interface: os controles leem o valor inicial de Config.
+Persist.LoadStartup()
 
 -- ═══════════════════════════════ 10. INTERFACE (HUB) ═══════════════════════════════
 
@@ -1625,6 +2918,15 @@ local Theme = {
 }
 local FontBold   = Enum.Font.GothamBold
 local FontMedium = Enum.Font.GothamMedium
+
+-- Controles registram aqui uma função que relê o valor de Config (usada ao carregar uma configuração).
+local UiSync = {}
+local function refreshUi()
+    for _, sync in ipairs(UiSync) do
+        pcall(sync)
+    end
+end
+Persist.AfterLoad = refreshUi
 
 -- Elementos que dependem da cor de destaque registram aqui uma função de repintura.
 local AccentRefreshers = {}
@@ -1812,7 +3114,7 @@ local function addSection(page, text)
     })
 end
 
-local function addToggle(page, text, initial, onChange)
+local function addToggle(page, text, initial, onChange, getValue)
     local state = initial
     local row = makeRow(page, 36)
     makeLabel(row, text, { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -70, 1, 0) })
@@ -1838,6 +3140,12 @@ local function addToggle(page, text, initial, onChange)
         end
     end
     onAccent(function() render(false) end)
+    if getValue then
+        UiSync[#UiSync + 1] = function()
+            state = getValue() == true
+            render(false)
+        end
+    end
     switch.Activated:Connect(function()
         state = not state
         render(true)
@@ -1845,7 +3153,7 @@ local function addToggle(page, text, initial, onChange)
     end)
 end
 
-local function addSlider(page, text, min, max, step, initial, formatter, onChange)
+local function addSlider(page, text, min, max, step, initial, formatter, onChange, getValue)
     local row = makeRow(page, 50)
     makeLabel(row, text, { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -90, 0, 18) })
     local valueLabel = makeLabel(row, "", {
@@ -1913,10 +3221,13 @@ local function addSlider(page, text, min, max, step, initial, formatter, onChang
     end))
 
     setValue(initial, false)
+    if getValue then
+        UiSync[#UiSync + 1] = function() setValue(getValue(), false) end
+    end
     return { Set = function(value) setValue(value, false) end }
 end
 
-local function addChoice(page, text, options, initial, onChange)
+local function addChoice(page, text, options, initial, onChange, getValue)
     local row = makeRow(page, 62)
     makeLabel(row, text, { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 18) })
     local holder = new("Frame", {
@@ -1944,6 +3255,12 @@ local function addChoice(page, text, options, initial, onChange)
             render()
             onChange(option.value)
         end)
+    end
+    if getValue then
+        UiSync[#UiSync + 1] = function()
+            selected = getValue()
+            render()
+        end
     end
     onAccent(render)
 end
@@ -2060,6 +3377,20 @@ local function addDropdown(page, text, options, spec)
         render()
     end)
     onAccent(render)
+    UiSync[#UiSync + 1] = function()
+        if not multi and spec.get then
+            selected = spec.get()
+        end
+        render()
+    end
+    return {
+        Rebuild = function()
+            if spec.getOptions then
+                buildItems(spec.getOptions())
+            end
+            render()
+        end,
+    }
 end
 
 local function addColorChoice(page, text, key)
@@ -2119,6 +3450,7 @@ local function addColorChoice(page, text, key)
         end)
     end
     render()
+    UiSync[#UiSync + 1] = render
 end
 
 local function addButton(page, text, color, onClick)
@@ -2138,6 +3470,13 @@ local function pixelsFormat(value) return string.format("%d px", math.floor(valu
 local function speedFormat(value) return string.format("%d studs/s", math.floor(value + 0.5)) end
 local function powerFormat(value) return string.format("%d", math.floor(value + 0.5)) end
 local function millisecondsFormat(value) return string.format("%d ms", math.floor(value + 0.5)) end
+local function multiplierFormat(value) return string.format("%dx", math.floor(value + 0.5)) end
+local function exerciseSpeedFormat(value)
+    if value < 0.05 then
+        return "0,0 (normal)"
+    end
+    return (string.gsub(string.format("%.1f", value), "%.", ","))
+end
 
 local function addNote(page, text)
     return makeLabel(page, text, {
@@ -2160,8 +3499,13 @@ local function addInfoRow(page, text)
 end
 
 -- Aba: Info -----------------------------------------------------------------------------------
+-- KeyBinding e updateInfo são usados nas ligações finais; o resto da aba fica em um bloco do ... end
+-- (limite de 200 locais do Luau).
 
 local KeyBinding = { Listening = false, Refresh = nil }
+local updateInfo
+
+do
 local Stats = game:GetService("Stats")
 
 local function readServerType()
@@ -2234,7 +3578,7 @@ local pingLabel = addInfoRow(infoPage, "Ping")
 pingLabel.Text = readPingText()
 
 local InfoStats = { Accumulator = 0, Frames = 0 }
-local function updateInfo(deltaTime)
+function updateInfo(deltaTime)
     InfoStats.Accumulator = InfoStats.Accumulator + deltaTime
     InfoStats.Frames = InfoStats.Frames + 1
     if InfoStats.Accumulator < 0.5 then
@@ -2265,6 +3609,7 @@ if UserInputService.KeyboardEnabled then
         keyButton.Text = KeyBinding.Listening and "Pressione uma tecla..." or MenuKey.Name
     end
     KeyBinding.Refresh = renderKey
+    UiSync[#UiSync + 1] = renderKey
     keyButton.Activated:Connect(function()
         KeyBinding.Listening = true
         renderKey()
@@ -2297,37 +3642,75 @@ for _, update in ipairs(Updates) do
         TextSize = 12, TextColor3 = Theme.SubText, LayoutOrder = 2,
     })
 end
+end
 
 -- Aba: Player ------------------------------------------------------------------------------------
 
 local playerPage = createTab("Player")
 
 addSection(playerPage, "Locomoção")
-addToggle(playerPage, "Fly", Config.Player.FlyEnabled, function(v) Config.Player.FlyEnabled = v end)
+addToggle(playerPage, "Fly", Config.Player.FlyEnabled, function(v) Config.Player.FlyEnabled = v end, function() return Config.Player.FlyEnabled end)
 addSlider(playerPage, "Velocidade do fly", 1, 100, 1, Config.Player.FlySpeed, speedFormat,
-    function(v) Config.Player.FlySpeed = v end)
+    function(v) Config.Player.FlySpeed = v end, function() return Config.Player.FlySpeed end)
 addNote(playerPage, "Fly: o direcional/WASD move para onde a câmera olha; no PC, Espaço sobe e Ctrl esquerdo desce.")
-addToggle(playerPage, "WalkSpeed", Config.Player.WalkSpeedEnabled, function(v) Config.Player.WalkSpeedEnabled = v end)
+addToggle(playerPage, "WalkSpeed", Config.Player.WalkSpeedEnabled, function(v) Config.Player.WalkSpeedEnabled = v end, function() return Config.Player.WalkSpeedEnabled end)
 addSlider(playerPage, "Velocidade de caminhada", 1, 100, 1, Config.Player.WalkSpeed, speedFormat,
-    function(v) Config.Player.WalkSpeed = v end)
+    function(v) Config.Player.WalkSpeed = v end, function() return Config.Player.WalkSpeed end)
 
 addSection(playerPage, "Pulo e gravidade")
-addToggle(playerPage, "Força do pulo", Config.Player.JumpEnabled, function(v) Config.Player.JumpEnabled = v end)
+addToggle(playerPage, "Força do pulo", Config.Player.JumpEnabled, function(v) Config.Player.JumpEnabled = v end, function() return Config.Player.JumpEnabled end)
 addSlider(playerPage, "Valor da força do pulo", 1, 100, 1, Config.Player.JumpPower, powerFormat,
-    function(v) Config.Player.JumpPower = v end)
-addToggle(playerPage, "Gravidade", Config.Player.GravityEnabled, function(v) Config.Player.GravityEnabled = v end)
+    function(v) Config.Player.JumpPower = v end, function() return Config.Player.JumpPower end)
+addToggle(playerPage, "Gravidade", Config.Player.GravityEnabled, function(v) Config.Player.GravityEnabled = v end, function() return Config.Player.GravityEnabled end)
 addSlider(playerPage, "Valor da gravidade", 0, 100, 1, Config.Player.Gravity, powerFormat,
-    function(v) Config.Player.Gravity = v end)
+    function(v) Config.Player.Gravity = v end, function() return Config.Player.Gravity end)
 addSection(playerPage, "Extras")
-addToggle(playerPage, "Noclip", Config.Player.Noclip, function(v) Config.Player.Noclip = v end)
-addToggle(playerPage, "Pulo infinito", Config.Player.InfiniteJump, function(v) Config.Player.InfiniteJump = v end)
+addToggle(playerPage, "Noclip", Config.Player.Noclip, function(v) Config.Player.Noclip = v end, function() return Config.Player.Noclip end)
+addToggle(playerPage, "Pulo infinito", Config.Player.InfiniteJump, function(v) Config.Player.InfiniteJump = v end, function() return Config.Player.InfiniteJump end)
+
+-- Aba: Exercícios ----------------------------------------------------------------------------------
+-- Fica entre Player e Combate (a ordem das abas segue a ordem de criação).
+-- Só três controles: Ativar exercício, Tipo de exercício e Velocidade (mais a linha de status).
+
+local exercisePage = createTab("Exercícios")
+
+addToggle(exercisePage, "Ativar exercício", Config.Exercise.Enabled, function(v)
+    if v and not Config.Exercise.Type then
+        Config.Exercise.Enabled = false
+        refreshUi()
+        setExerciseStatus("Selecione primeiro o tipo de exercício.")
+        return
+    end
+    Config.Exercise.Enabled = v
+    setExerciseActive(v)
+end, function() return Config.Exercise.Enabled end)
+
+do
+    local exerciseOptions = {}
+    for _, exercise in ipairs(EXERCISES) do
+        exerciseOptions[#exerciseOptions + 1] = { label = exercise.label, value = exercise.value }
+    end
+    addDropdown(exercisePage, "Tipo de exercício", exerciseOptions, {
+        multi = false, initial = Config.Exercise.Type, closeOnSelect = true, placeholder = "Selecionar",
+        onSelect = function(v)
+            Config.Exercise.Type = v
+            Exercise.NextStart = 0
+            Exercise.StartPending = Config.Exercise.Enabled
+        end,
+        get = function() return Config.Exercise.Type end,
+    })
+end
+
+addSlider(exercisePage, "Velocidade (todos os exercícios)", 0, 2.0, 0.1, Config.Exercise.Speed, exerciseSpeedFormat,
+    function(v) Config.Exercise.Speed = v end, function() return Config.Exercise.Speed end)
+Exercise.StatusLabel = addNote(exercisePage, "")
 
 -- Aba: Combate ---------------------------------------------------------------------------------------
 
 local combatPage = createTab("Combate")
 
 addSection(combatPage, "ESP")
-addToggle(combatPage, "Ativar ESP", Config.Esp.Enabled, function(v) Config.Esp.Enabled = v end)
+addToggle(combatPage, "Ativar ESP", Config.Esp.Enabled, function(v) Config.Esp.Enabled = v end, function() return Config.Esp.Enabled end)
 addDropdown(combatPage, "Funções do ESP", {
     { label = "Box", value = "Box" },
     { label = "Vida", value = "Health" },
@@ -2342,12 +3725,13 @@ addDropdown(combatPage, "Funções do ESP", {
     toggle = function(key, state) Config.Esp[key] = state end,
 })
 addSlider(combatPage, "Distância máxima", 100, 3000, 50, Config.Esp.MaxDistance, studsFormat,
-    function(v) Config.Esp.MaxDistance = v end)
+    function(v) Config.Esp.MaxDistance = v end, function() return Config.Esp.MaxDistance end)
 addColorChoice(combatPage, "Cor do ESP (todas as funções)", "Esp")
 
 addSection(combatPage, "Aimbot")
-addToggle(combatPage, "Ativar aimbot", Config.Aimbot.Enabled, function(v) Config.Aimbot.Enabled = v end)
-addToggle(combatPage, "TeamCheck", Config.Team.Enabled, function(v) Config.Team.Enabled = v end)
+addToggle(combatPage, "Ativar aimbot", Config.Aimbot.Enabled, function(v) Config.Aimbot.Enabled = v end, function() return Config.Aimbot.Enabled end)
+addNote(combatPage, "O aimbot só trava a mira quando você está com uma arma na mão.")
+addToggle(combatPage, "TeamCheck", Config.Team.Enabled, function(v) Config.Team.Enabled = v end, function() return Config.Team.Enabled end)
 do
     local function getPlayerOptions()
         local playerOptions = {}
@@ -2370,17 +3754,17 @@ end
 addChoice(combatPage, "Parte alvo", {
     { label = "Cabeça", value = "Head" },
     { label = "Tronco", value = "HumanoidRootPart" },
-}, Config.Aimbot.TargetPart, function(v) Config.Aimbot.TargetPart = v end)
+}, Config.Aimbot.TargetPart, function(v) Config.Aimbot.TargetPart = v end, function() return Config.Aimbot.TargetPart end)
 addChoice(combatPage, "Origem do FOV", {
     { label = "Centro", value = "Center" },
     { label = "Mouse", value = "Mouse" },
-}, Config.Aimbot.Origin, function(v) Config.Aimbot.Origin = v end)
-addToggle(combatPage, "Mostrar círculo do FOV", Config.Aimbot.ShowFov, function(v) Config.Aimbot.ShowFov = v end)
+}, Config.Aimbot.Origin, function(v) Config.Aimbot.Origin = v end, function() return Config.Aimbot.Origin end)
+addToggle(combatPage, "Mostrar círculo do FOV", Config.Aimbot.ShowFov, function(v) Config.Aimbot.ShowFov = v end, function() return Config.Aimbot.ShowFov end)
 addColorChoice(combatPage, "Cor do círculo do FOV", "Fov")
 addSlider(combatPage, "Tamanho do FOV", 20, 600, 5, Config.Aimbot.FovRadius, pixelsFormat,
-    function(v) Config.Aimbot.FovRadius = v end)
+    function(v) Config.Aimbot.FovRadius = v end, function() return Config.Aimbot.FovRadius end)
 addSlider(combatPage, "Suavização", 0, 0.95, 0.01, Config.Aimbot.Smoothing, percentFormat,
-    function(v) Config.Aimbot.Smoothing = v end)
+    function(v) Config.Aimbot.Smoothing = v end, function() return Config.Aimbot.Smoothing end)
 
 addSection(combatPage, "Triggerbot")
 addToggle(combatPage, "Ativar triggerbot", Config.Trigger.Enabled, function(v)
@@ -2388,34 +3772,39 @@ addToggle(combatPage, "Ativar triggerbot", Config.Trigger.Enabled, function(v)
     if not v then
         releaseTrigger()
     end
-end)
+end, function() return Config.Trigger.Enabled end)
 addSlider(combatPage, "Delay do tiro", 1, 200, 1, Config.Trigger.DelayMs, millisecondsFormat,
-    function(v) Config.Trigger.DelayMs = v end)
+    function(v) Config.Trigger.DelayMs = v end, function() return Config.Trigger.DelayMs end)
 addChoice(combatPage, "Origem da mira", {
     { label = "Mouse", value = "Mouse" },
     { label = "Centro", value = "Center" },
-}, Config.Trigger.Origin, function(v) Config.Trigger.Origin = v end)
+}, Config.Trigger.Origin, function(v) Config.Trigger.Origin = v end, function() return Config.Trigger.Origin end)
+addNote(combatPage, "Mouse: atira só com o shift lock desligado. Centro: atira só com o shift lock ligado.")
 
 addSection(combatPage, "Hitbox")
-addToggle(combatPage, "Ativar hitbox", Config.Hitbox.Enabled, function(v) Config.Hitbox.Enabled = v end)
+addToggle(combatPage, "Ativar hitbox", Config.Hitbox.Enabled, function(v) Config.Hitbox.Enabled = v end, function() return Config.Hitbox.Enabled end)
 addDropdown(combatPage, "Formato", {
     { label = "Quadrado", value = "Block" },
     { label = "Bola", value = "Ball" },
 }, {
     multi = false, initial = Config.Hitbox.Shape, closeOnSelect = true,
     onSelect = function(v) Config.Hitbox.Shape = v end,
+    get = function() return Config.Hitbox.Shape end,
 })
 addColorChoice(combatPage, "Cor da hitbox", "Hitbox")
 addSlider(combatPage, "Tamanho da hitbox", 2, 15, 1, Config.Hitbox.Size, studsFormat,
-    function(v) Config.Hitbox.Size = v end)
+    function(v) Config.Hitbox.Size = v end, function() return Config.Hitbox.Size end)
 addSlider(combatPage, "Transparência", 0, 1, 0.05, Config.Hitbox.Transparency, percentFormat,
-    function(v) Config.Hitbox.Transparency = v end)
+    function(v) Config.Hitbox.Transparency = v end, function() return Config.Hitbox.Transparency end)
 addButton(combatPage, "Diagnóstico da hitbox (console)", Theme.ElementHi, diagnosePlayers)
 
 addSection(combatPage, "Armas")
-addToggle(combatPage, "Sem recoil", Config.Weapon.NoRecoil, function(v) Config.Weapon.NoRecoil = v end)
-addToggle(combatPage, "Munição infinita (999999)", Config.Weapon.InfiniteAmmo, function(v) Config.Weapon.InfiniteAmmo = v end)
-addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) Config.Weapon.AutoReload = v end)
+addToggle(combatPage, "Sem recoil", Config.Weapon.NoRecoil, function(v) Config.Weapon.NoRecoil = v end, function() return Config.Weapon.NoRecoil end)
+addToggle(combatPage, "Munição infinita (999999)", Config.Weapon.InfiniteAmmo, function(v) Config.Weapon.InfiniteAmmo = v end, function() return Config.Weapon.InfiniteAmmo end)
+addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) Config.Weapon.AutoReload = v end, function() return Config.Weapon.AutoReload end)
+addToggle(combatPage, "Recarga rápida", Config.Weapon.FastReload, function(v) Config.Weapon.FastReload = v end, function() return Config.Weapon.FastReload end)
+addSlider(combatPage, "Fator da recarga rápida", 2, 10, 1, Config.Weapon.FastReloadFactor, multiplierFormat,
+    function(v) Config.Weapon.FastReloadFactor = v end, function() return Config.Weapon.FastReloadFactor end)
 addButton(combatPage, "Reescanear armas", Theme.ElementHi, function() resetWeaponScan() end)
 
 addSection(combatPage, "Loja de armas")
@@ -2440,6 +3829,101 @@ addToggle(combatPage, "Gravar remotes (descobrir compra)", Recorder.Enabled, fun
     end
     Recorder.Enabled = v
 end)
+
+-- Aba: Config ------------------------------------------------------------------------------------------
+
+do
+local configPage = createTab("Config")
+local configStatus = nil
+
+local function setConfigStatus(text)
+    if configStatus and configStatus.Parent then
+        configStatus.Text = text
+    end
+end
+
+addSection(configPage, "Desempenho")
+addToggle(configPage, "Booster FPS", Config.Misc.BoosterFps, function(v)
+    Config.Misc.BoosterFps = v
+    setBooster(v)
+end, function() return Config.Misc.BoosterFps end)
+addNote(configPage, "Booster FPS: materiais lisos, sem texturas/decals, partículas, pós-efeitos e sombras; água simplificada e qualidade gráfica mínima. Ao desligar, tudo volta ao que era.")
+
+addSection(configPage, "Sessão")
+addToggle(configPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
+    Config.Misc.AntiAfk = v
+    if not setAntiAfk(v) and v then
+        Config.Misc.AntiAfk = false
+        refreshUi()
+        setConfigStatus("Anti AFK indisponível: o serviço VirtualUser não respondeu.")
+    end
+end, function() return Config.Misc.AntiAfk end)
+
+addSection(configPage, "Configurações salvas")
+local nameRow = makeRow(configPage, 40)
+local nameBox = new("TextBox", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -20, 0, 26),
+    BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Font = FontMedium, TextSize = 13,
+    TextColor3 = Theme.Text, PlaceholderText = "Nome da configuração", PlaceholderColor3 = Theme.SubText,
+    Text = "", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, Parent = nameRow,
+})
+addCorner(nameBox, 6)
+new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = nameBox })
+
+local savedList = nil
+addButton(configPage, "Salvar configuração", Theme.ElementHi, function()
+    local ok, message = Persist.Save(nameBox.Text)
+    setConfigStatus(message)
+    if ok and savedList then
+        savedList.Rebuild()
+    end
+end)
+
+savedList = addDropdown(configPage, "Carregar configuração", nil, {
+    multi = false, initial = nil, closeOnSelect = true, placeholder = "Selecionar",
+    getOptions = function()
+        local options = {}
+        for _, name in ipairs(Persist.List()) do
+            options[#options + 1] = { label = name, value = name }
+        end
+        return options
+    end,
+    onSelect = function(name)
+        local ok, message = Persist.Load(name)
+        setConfigStatus(message)
+        if ok then
+            nameBox.Text = name
+        end
+    end,
+})
+
+local deleteArmedName, deleteArmedUntil = nil, 0
+addButton(configPage, "Excluir configuração selecionada", Theme.Danger, function()
+    local name = Persist.Selected
+    if not name then
+        setConfigStatus("Selecione primeiro uma configuração na lista.")
+        return
+    end
+    if deleteArmedName ~= name or os.clock() > deleteArmedUntil then
+        deleteArmedName, deleteArmedUntil = name, os.clock() + 4
+        setConfigStatus("Toque de novo em até 4 s para excluir \"" .. name .. "\".")
+        return
+    end
+    deleteArmedName = nil
+    local ok, message = Persist.Delete(name)
+    setConfigStatus(message)
+    if ok and savedList then
+        savedList.Rebuild()
+    end
+end)
+
+local statusText = "Salve com um nome. A última configuração salva ou carregada abre sozinha ao executar o script."
+if not fsReady() then
+    statusText = "Salvar/carregar indisponível: este executor não oferece writefile/readfile."
+end
+configStatus = addNote(configPage, statusText)
+
+end
 
 -- Botão flutuante -------------------------------------------------------------------------------
 
@@ -2481,6 +3965,7 @@ track(UserInputService.WindowFocused:Connect(function() Aim.WindowFocused = true
 track(UserInputService.WindowFocusReleased:Connect(function()
     Aim.WindowFocused = false
     releaseTrigger()
+    releaseExerciseKeys()
 end))
 
 track(Players.PlayerRemoving:Connect(function(player)
@@ -2495,6 +3980,8 @@ track(RunService.Heartbeat:Connect(function(deltaTime)
     stepPlayer()
     stepWeapons()
     stepAutoReload()
+    stepFastReloadAnim()
+    stepExercise()
     updateInfo(deltaTime)
 end))
 track(RunService.Stepped:Connect(stepNoclip))
