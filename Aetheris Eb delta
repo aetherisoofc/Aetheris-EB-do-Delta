@@ -1,5 +1,5 @@
 --[[
-    Aetheris EB do Delta PvP  ·  v1.9.14
+    Aetheris EB do Delta PvP  ·  v1.9.23
     Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
     · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Config (Booster FPS, Anti AFK, configurações salvas)
 
@@ -20,7 +20,8 @@
         7d. Gravador de remotes (para descobrir a compra)
         7e. Booster FPS e Anti AFK
         7f. Configurações salvas (arquivos do executor)
-        7g. Módulo Exercícios (clica no botão do exercício no menu do jogo e responde aos botões Q/E/Tap sem pular nenhum)
+        7g. Módulo Exercícios (clica no botão do exercício no menu do jogo e responde aos botões Q/E/Tap sem pular nenhum;
+            "Fazer em quantidade": faz N repetições e desativa sozinho)
         8. Módulo Player
         9. Descarregamento
        10. Interface (hub: abas Info, Player, Exercícios, Combate e Config)
@@ -31,17 +32,42 @@
     nível superior só o que outras seções usam (declarado em uma linha local antes de cada "do").
     Ao adicionar código, prefira colocá-lo dentro de um desses blocos.
 
+    TEAMCHECK (v1.9.21): dois lados.
+        "Civil"  = [CI] Cidadão e [MF] Máfia.
+        "Army"   = [EB], [OF], [BAC], [BPE], [BFE], [CIE], [BIP], [CAAT], [CIGS], [REC MEC], [CYBER], [CM].
+        Desligado: mira em todos. Ligado: se você é Civil, só mira no Army; se você é Army, só mira em Civil
+        ([CI] e [MF]). Time seu ou do alvo fora das duas listas: ver isValidTarget (seção 4).
+
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
         Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
         Shop.Handlers.Buy / Equip / Owns (NÃO DEFINIDOS: ver seção 7c),
         detecção do shift lock (MouseBehavior == LockCenter) usada pelo triggerbot,
         funções de arquivo do executor (writefile/readfile/isfile/isfolder/makefolder/listfiles/delfile),
+        TeamCheck, v1.9.21: as tags [mf]/"máfia"/"mafia" (Team.Name do time da Máfia) NÃO foram medidas; confirme com
+        print(game.Players.LocalPlayer.Team.Name) estando na Máfia.
         Exercícios: classe/caminho do botão de resposta (Q/E/Tap), janela de tempo em que o jogo aceita o acerto,
-        Config.Exercise.BaseAnswerSeconds e StableSeconds (NÃO CALIBRADOS; ver seção 7g).
+        Config.Exercise.BaseAnswerSeconds e StableSeconds (NÃO CALIBRADOS; ver seção 7g),
+        Exercícios "Fazer em quantidade": SUPOSIÇÃO de que 1 repetição = 1 botão respondido pelo script (não medido).
+        Exercícios, v1.9.20: Config.Exercise.MinAnswerSeconds (0,16 s) NÃO CALIBRADO; ver o vídeo 20261206_194819.mp4 abaixo.
         Exercícios, MEDIDO nos prints do Explorer: PlayerGui.AtividadesFisicas.Main.Background.Buttons (Polichinelos, Barras, Flexões)
         e as animações Polichinelos, Flexões e FlexõesIdle.
-        Exercícios, MEDIDO no vídeo de 06/12/2026 (aproximado, ±0,3 s): o botão aparece pequeno, cresce até o maior
-        tamanho em cerca de 0,5 s e depois encolhe devagar; some ~2,5 s depois de aparecer.
+        Exercícios, NÃO MEDIDO: se o botão Q/E/Tap do jogo é um GuiButton com conexões visíveis para getconnections (v1.9.17),
+        e se o jogo ignora tecla/clique virtual com o menu do Roblox aberto ou digitando (suposição; é por isso que existe a v1.9.17).
+        Exercícios, NÃO MEDIDO: o nome da animação de Barras (o padrão "barras"/"barra"/"pullup" é palpite). A checagem
+        "exercício do jogo = exercício do script" (seção 7g) usa essas animações; sem o nome de Barras ela não enxerga Barras no jogo.
+        Exercícios, MEDIDO no vídeo 20261206_193146.mp4 (PC, Polichinelos, ~30 quadros/s, ±0,07 s): cada bolinha fica branca
+        ~0,1 s, fica verde ~0,27 s e some ~0,4 s depois de aparecer; algumas aparecem cortadas na borda da tela.
+        NÃO CONFIRMADO: se o verde significa "respondido" e quanto uma bolinha sem resposta fica na tela.
+        Uma medida anterior (~2,5 s na tela) conflita com esta e não é mais usada como base do atraso da resposta.
+        Exercícios, MEDIDO no vídeo 20261206_194819.mp4 (PC, Polichinelos, 30 quadros/s, ±0,033 s por quadro; a velocidade do
+        script na gravação NÃO foi informada; o contador de repetições acima do boneco foi lido na tela filmada, alguns
+        dígitos estavam borrados): a bolinha só some depois da resposta (fica verde na hora da resposta e some ~0,33 s depois)
+        e a seguinte aparece logo depois, então o ritmo do jogo acompanha o atraso do script. O boneco faz o movimento a cada
+        resposta, contada ou não. Das 8 bolinhas com o início visível, a resposta saiu ~4 quadros (~0,13 s) depois de a
+        bolinha aparecer em 6 (4 contaram, 2 não), 5 quadros (~0,17 s) em 1 (contou) e 12 quadros (~0,40 s) em 1 (não contou).
+        CAUSA PROVÁVEL, NÃO CONFIRMADA NO JOGO: o jogo recusa respostas rápidas demais (e talvez tardias demais); com a
+        velocidade 0,2 o atraso era 0,16 / 1,2 = 0,133 s, bem no ponto em que metade das respostas deixou de contar.
+        NÃO EXPLICADO: a bolinha do quadro 101 só foi respondida no quadro 113 (~0,4 s); a causa não foi identificada.
 ]]
 
 -- ═════════════════════ 1. SERVIÇOS E PROTEÇÃO CONTRA CARGA DUPLA ═════════════════════
@@ -75,160 +101,7 @@ local HUB_NAME      = "Aetheris EB do Delta PvP"
 local AIM_BIND_NAME = "AetherisEB_Aimbot"
 local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Info (PC)
 
--- Lista exibida na aba Info. A mais nova vem primeiro e toda mudança no script entra aqui.
--- A versão do hub é a da primeira entrada.
-local Updates = {
-    { version = "1.9.14", notes = {
-        "+ Exercícios: o texto do botão agora é lido como aparece na tela (ContentText), então letras com formatação (ex.: negrito) também são reconhecidas",
-        "+ Exercícios: a lista de textos da tela é revarrida a cada 1,5 s; botões que o evento normal não pegou deixam de ficar invisíveis para o script",
-        "+ Exercícios: uma regra única decide se o botão é novo (texto mudou, pulou de lugar ou voltou a crescer depois de encolher); os limites de tempo antigos foram removidos",
-        "+ Exercícios: a resposta não depende mais da animação do exercício (antes pausava se o jogo tocasse a animação de outro exercício)",
-        "+ Exercícios: a velocidade (0,0 a 2,0) divide o atraso fixo de 0,5 s; mesmo em 2,0 a resposta sai bem antes dos ~2,5 s em que o botão fica na tela",
-        "- Aba Exercícios: removidos o atraso da resposta, o momento do acerto e as explicações; ficam Ativar exercício, Tipo de exercício e Velocidade",
-    } },
-    { version = "1.9.13", notes = {
-        "+ Exercícios: medido no vídeo, o botão fica ~2,5 s na tela (aparece, cresce e encolhe); dois limites de tempo do script eram menores que isso",
-        "+ Corrigido: o botão ainda encolhendo era tratado como botão novo 1,2 s depois da resposta e respondido de novo (toque duplicado); agora 3,2 s",
-        "+ Corrigido: com o Momento do acerto ligado, o tempo limite de 0,9 s disparava antes do encolhimento escolhido; agora 2,2 s",
-        "+ Corrigido: botão ainda crescendo no início podia ser reativado e respondido de novo; a reativação só vale depois que o botão encolheu",
-        "+ Novo: Atraso da resposta 0,2 s ou 0,5 s depois que o botão aparece (como no vídeo de referência)",
-    } },
-    { version = "1.9.12", notes = {
-        "+ Exercícios: a velocidade agora vai de 0,0 a 2,0 e 0,0 é a velocidade normal",
-        "+ A velocidade vale também com o Momento do acerto ligado (antes era ignorada nesse modo)",
-        "+ Corrigido: soltar a tecla antiga podia cortar o toque seguinte quando duas respostas ficavam muito próximas",
-        "+ O status mostra o último intervalo real entre respostas e avisa quando o acerto saiu pelo tempo limite",
-        "- Configurações salvas antes da 1.9.12 não restauram a velocidade (a escala mudou); salve de novo",
-    } },
-    { version = "1.9.11", notes = {
-        "- Exercícios: o R foi removido de novo; o jogo usa só Q e E no PC e Tap no celular",
-        "+ Novo controle \"Momento do acerto\": aperta quando o botão já encolheu a fração escolhida (0% = tempo automático de antes)",
-        "+ O status mostra quanto o botão tinha encolhido em cada toque, para calibrar a hora certinha",
-    } },
-    { version = "1.9.10", notes = {
-        "+ Exercícios: o botão R voltou a ser reconhecido (além de Q, E e Tap), porque o jogo pode pedir R e o script ignorava e parava",
-        "+ Quando o vigia destrava, o status mostra os textos curtos da tela que o script não reconhece (para descobrir outra letra)",
-    } },
-    { version = "1.9.9", notes = {
-        "+ Exercícios: o script não para mais sozinho; um vigia destrava os botões e reinicia o exercício se ficar 3 s sem atividade (Config.Exercise.StallSeconds), até você desligar",
-        "+ O status mostra quantos reinícios o vigia fez",
-    } },
-    { version = "1.9.8", notes = {
-        "+ Exercícios: corrigido o script parar depois de 1 ou 2 repetições (a reativação da 1.9.7 apertava de novo o mesmo botão ainda na tela)",
-        "+ Um botão já respondido só é tratado como novo se voltar a crescer ou a reaparecer, ou se ainda se mexer 1,2 s depois da resposta",
-    } },
-    { version = "1.9.7", notes = {
-        "+ Exercícios: corrigido o script parar de responder depois de 4 ou 5 repetições (botão reaproveitado no mesmo lugar com a mesma letra era tratado como já respondido)",
-        "+ O status agora diz por que o script está parado (janela sem foco, caixa de texto com foco, personagem indisponível, animação do exercício não detectada)",
-        "+ O status mostra também quantos botões foram reativados",
-        "+ Leitura dos textos da tela mais leve (ignora textos longos)",
-    } },
-    { version = "1.9.6", notes = {
-        "+ Exercícios: corrigido o erro de parar em 3 a 10 repetições e errar o Q ou o E",
-        "+ Cada botão que o jogo desenha agora é sempre respondido dentro do tempo em que ele fica na tela (antes o intervalo do ritmo podia pular botões, e um botão pulado quebrava a sequência)",
-        "+ O script espera a letra do botão ficar estável por um instante antes de pressionar (evita pressionar a letra antiga quando o jogo troca Q por E)",
-        "+ A velocidade agora só espaça as respostas até o limite de atraso seguro (Config.Exercise.MaxAnswerDelaySeconds); nunca deixa o botão expirar",
-        "+ Status mostra detectados, respondidos e perdidos; no celular continua dando o toque no botão",
-    } },
-    { version = "1.9.5", notes = {
-        "+ Exercícios: a velocidade agora é a mesma em polichinelos, flexões e barras (1,2x é igual nos três)",
-        "+ O ritmo base é um valor único (Config.Exercise.NormalIntervalSeconds) e não depende mais da duração da animação de cada exercício",
-        "+ Intervalo entre respostas = ritmo base / velocidade (0,1x = 10 vezes mais lento, 2,0x = 2 vezes mais rápido)",
-    } },
-    { version = "1.9.4", notes = {
-        "+ Exercícios: a velocidade 1,0x agora é o ritmo normal (uma resposta por repetição, no tempo da animação do exercício, medido no jogo)",
-        "+ Abaixo de 1,0x fica mais lento que o normal e acima de 1,0x fica mais rápido (0,1x = 10 vezes mais lento, 2,0x = 2 vezes mais rápido)",
-        "+ As respostas são espaçadas pelo ritmo para o movimento e a contagem das repetições andarem juntos",
-        "+ O status mostra o ritmo em uso (segundos por repetição) e continua contando detectados, respondidos e perdidos",
-    } },
-    { version = "1.9.3", notes = {
-        "+ Exercícios (PC): o script pressiona exatamente a tecla Q ou E mostrada no botão do jogo (a tecla fica pressionada por 80 ms para o jogo registrar)",
-        "+ Reconhece botões com texto como [Q], Q! ou TAP! e botões que reaparecem no mesmo lugar",
-        "+ No celular o clique vai no centro do botão clicável; o status mostra detectados, respondidos e perdidos",
-        "- A letra R deixou de ser tratada como botão de resposta (só Q, E e Tap)",
-        "- Removidos o botão de diagnóstico (console) e o atraso do acerto: a aba Exercícios fica só com a velocidade",
-    } },
-    { version = "1.9.2", notes = {
-        "+ Exercícios: responde exatamente uma vez a cada botão novo que o jogo desenha (não pula nem repete)",
-        "+ Ignora textos Q/R/E/Tap que ficam parados na tela (só reage a botões que aparecem, mudam de texto ou de lugar)",
-        "+ Velocidade 1,0x agora responde a todos os botões (limite de 10 por segundo); 0,1x a 2,0x seguem ajustando esse limite",
-    } },
-    { version = "1.9.1", notes = {
-        "- Correção: o script não executava por exceder o limite de 200 variáveis locais do Luau; seções internas agora ficam em blocos do/end",
-    } },
-    { version = "1.9", notes = {
-        "+ Exercícios: ao ativar, o script clica sozinho no botão do exercício escolhido no menu de atividades do jogo",
-        "+ Reconhece as animações Polichinelos, Flexões e FlexõesIdle para saber qual exercício está em curso",
-        "+ Não clica quando o menu do script está cobrindo o botão do jogo",
-        "+ Diagnóstico dos botões agora também mostra os botões de início do menu de atividades",
-    } },
-    { version = "1.8", notes = {
-        "+ Exercícios: o script agora acha os botões que o JOGO desenha em lugares aleatórios (Q, R, Tap) e aciona sozinho",
-        "+ No PC pressiona a letra mostrada no botão; no celular (ou se não for letra) clica no centro do botão",
-        "+ Velocidade 0,1x a 2,0x passou a limitar quantas respostas por segundo o script dá",
-        "+ Botão \"Diagnóstico dos botões\" (8 s, console) para descobrir o nome real dos botões do jogo",
-        "- Botões \"Tap\" próprios removidos (eram desnecessários: o jogo já mostra os dele)",
-    } },
-    { version = "1.7", notes = {
-        "+ Aimbot: só trava a mira quando você está com uma arma (Tool) na mão",
-        "+ Nova aba Exercícios, acima de Combate: polichinelos, flexões e barras automáticos",
-        "+ Menu de seleção do exercício e velocidade de 0,1x a 2,0x",
-        "+ Botões Tap próprios nesta versão: substituídos na 1.8 pela resposta aos botões do jogo",
-    } },
-    { version = "1.6", notes = {
-        "+ Nova aba Config, abaixo de Combate",
-        "+ Booster FPS: tira texturas, partículas, pós-efeitos e sombras (desligar restaura tudo)",
-        "+ Anti AFK: evita a desconexão por inatividade",
-        "+ Salvar configurações com nome, carregar, sobrescrever e excluir; a última usada abre sozinha ao executar",
-    } },
-    { version = "1.5", notes = {
-        "+ Triggerbot: origem Mouse só atira com o shift lock desligado; origem Centro só atira com o shift lock ligado",
-        "+ Recarga rápida (tempo de recarga e velocidade da animação), abaixo de Auto recarregar",
-    } },
-    { version = "1.4", notes = {
-        "+ FOV no centro da tela e visível mesmo com o aimbot desligado",
-        "+ TeamCheck único: detecta o seu time ([CI] mira no exército; exército mira em [CI]); desligado, em todos",
-        "+ Menu \"Jogadores do aimbot\" com botão para atualizar a lista",
-        "+ Triggerbot com delay de 1 a 200 ms",
-        "+ Sem recoil, munição infinita e auto recarregar",
-        "+ Menu de armas: comprar/equipar (a compra depende de configuração, ver Loja)",
-        "+ ESP em menu de seleção e ESP Distância",
-        "+ Hitbox: formato (quadrado/bola) e local (corpo/cabeça) em menus de seleção",
-        "+ Gravador de remotes para descobrir a chamada de compra",
-        "- \"Ignorar aliados\" removido",
-    } },
-    { version = "1.3", notes = {
-        "+ Aba Info: FPS, ping, perfil, tipo de servidor, jogadores/limite e atualizações",
-        "+ Aba Player: Fly, WalkSpeed, força do pulo, gravidade, pulo infinito e Noclip",
-        "+ ESP Name",
-        "+ Tecla configurável para abrir/ocultar o menu (PC)",
-        "+ Uma paleta para todo o ESP, uma para o FOV e uma para a hitbox",
-        "+ Abas reorganizadas: Info, Player e Combate",
-        "- Botão X removido: use Ocultar menu ou Descarregar menu",
-        "- Paletas separadas por tipo de ESP removidas",
-    } },
-    { version = "1.2", notes = {
-        "+ Aimbot automático: mira em quem estiver dentro do círculo do FOV",
-        "+ ESP Esqueleto",
-        "+ Hitbox no corpo todo (sem a opção de cabeça)",
-        "+ Cores básicas no lugar da paleta completa",
-        "- Aimbot por botão direito removido",
-    } },
-    { version = "1.1", notes = {
-        "+ Todas as funções reunidas em uma única aba",
-        "+ ESP Box em formato de caixa ao redor do jogador",
-        "+ ESP Vida com barra ao lado do personagem e porcentagem",
-        "+ ESP Linhas",
-        "- Ignorar aliados removido do ESP",
-    } },
-    { version = "1.0", notes = {
-        "+ ESP: vida, box e chams",
-        "+ Aimbot com FOV de tamanho ajustável",
-        "+ Hitbox ajustável",
-        "+ Paleta de cores e hub com menu arrastável",
-    } },
-}
-local VERSION = Updates[1].version
+local VERSION      = "1.9.23"
 
 -- ═════════════════════════════ 2. CONFIGURAÇÃO E PALETA ═════════════════════════════
 
@@ -252,7 +125,7 @@ local Config = {
         SkeletonThickness = 2,                 -- pixels (esqueleto)
     },
     Team = {
-        Enabled = false,               -- TeamCheck único (aimbot, triggerbot e hitbox): cidadão mira no exército; exército mira em cidadão
+        Enabled = false,               -- TeamCheck único (aimbot, triggerbot e hitbox): civil ([CI] e [MF]) mira no exército; exército mira em civil ([CI] e [MF])
     },
     Aimbot = {
         Enabled        = false,
@@ -307,16 +180,23 @@ local Config = {
     Exercise = {
         Enabled  = false,                      -- não é salvo nas configurações: nunca inicia sozinho ao executar
         Type     = nil,                        -- "JumpingJack", "PushUp" ou "PullUp"; nil = nenhum escolhido
-        -- Velocidade de 0,0 a 2,0, igual para todos os exercícios. 0,0 = normal. Quanto maior, mais cedo o script
-        -- responde depois que o botão aparece: atraso = BaseAnswerSeconds / (1 + Speed).
+        Reps     = 10,                         -- quantidade escolhida na barra "Fazer em quantidade" (0 a 1000); não é salva
+        -- Velocidade de 0,0 a 1,0, igual para todos os exercícios. 0,0 = normal. Quanto maior, mais cedo o script
+        -- pede para responder depois que o botão aparece: atraso = BaseAnswerSeconds / (1 + Speed), mas nunca menor
+        -- que MinAnswerSeconds (v1.9.20), então com os valores atuais todas as velocidades respondem em 0,16 s.
         Speed    = 0.0,
-        -- Atraso da resposta com velocidade 0,0, contado desde que o botão aparece. MEDIDO no vídeo (aproximado):
-        -- o botão fica ~2,5 s na tela, então 0,5 s (e menos ainda com velocidade) cabe com folga.
-        -- NÃO CALIBRADO: a janela em que o jogo aceita o acerto não foi medida.
-        BaseAnswerSeconds = 0.5,
+        -- Atraso da resposta com velocidade 0,0, contado desde que a bolinha aparece. MEDIDO no vídeo (aproximado): a
+        -- bolinha fica ~0,4 s na tela, então o atraso precisa ser bem menor que isso (0,16 s a 0,08 s com a velocidade).
+        -- Era 0,5 s até a 1.9.17 e 0,25 s na 1.9.18. NÃO CALIBRADO: a janela em que o jogo aceita o acerto não foi medida.
+        BaseAnswerSeconds = 0.16,
+        -- Menor atraso que o script aceita entre a bolinha aparecer e a resposta (v1.9.20). Antes disso a velocidade 0,2
+        -- (0,133 s) e acima fazia o boneco se mexer sem a repetição contar. 0,16 s é o atraso da velocidade 0,0, que
+        -- funcionava; no vídeo 20261206_194819.mp4 respostas com ~0,13 s contaram 4 de 6 vezes e com ~0,17 s 1 de 1.
+        -- NÃO CALIBRADO: o corte real do jogo não foi medido (sobe para 0.20 se ainda falhar).
+        MinAnswerSeconds = 0.16,
         -- Tempo que o texto do botão precisa ficar igual antes de o script responder (evita apertar a letra antiga
         -- quando o jogo troca Q por E no mesmo botão). NÃO CALIBRADO.
-        StableSeconds = 0.05,
+        StableSeconds = 0.03,
         KeyHoldSeconds = 0.08,                 -- tempo com a tecla Q/E pressionada (PC). NÃO CALIBRADO neste jogo.
         -- Vigia: se passar este tempo sem responder nem iniciar nada com o exercício ligado, o script libera os botões
         -- já respondidos que ainda se mexem e, se a animação do exercício não estiver tocando, clica de novo no botão
@@ -443,8 +323,10 @@ local function isAimPlayer(player)
 end
 
 -- Lados do jogo, reconhecidos por Team.Name conter alguma tag (sem diferenciar maiúsculas).
--- NÃO MEDIDO: confirme o nome real com print(game.Players.LocalPlayer.Team.Name) e ajuste se for diferente.
-local CITIZEN_TAGS = { "[ci]", "cidadão", "cidadao" }
+-- "Civil": [CI] Cidadão e [MF] Máfia. "Army": os 12 times do exército listados em ARMY_TAGS.
+-- NÃO MEDIDO: confirme o nome real com print(game.Players.LocalPlayer.Team.Name) e ajuste se for diferente
+-- (principalmente o da Máfia: as tags "[mf]", "máfia" e "mafia" são suposição a partir do nome que você informou).
+local CIVIL_TAGS = { "[ci]", "cidadão", "cidadao", "[mf]", "máfia", "mafia" }
 local ARMY_TAGS = {
     "[eb]", "[of]", "[bac]", "[bpe]", "[bfe]", "[cie]", "[bip]", "[caat]", "[cigs]", "[rec mec]", "[cyber]", "[cm]",
     "exército brasileiro", "exercito brasileiro", "oficiais",
@@ -469,7 +351,7 @@ local function matchesAnyTag(lowered, tags)
     return false
 end
 
--- "Citizen" ([CI] Cidadão), "Army" (todos os outros times listados) ou nil (sem time / nome fora da lista).
+-- "Civil" ([CI] Cidadão ou [MF] Máfia), "Army" (os 12 times do exército listados) ou nil (sem time / nome fora das listas).
 local SideCache = setmetatable({}, { __mode = "k" })
 
 local function teamSide(player)
@@ -484,8 +366,8 @@ local function teamSide(player)
     end
     local lowered = string.lower(name)
     local side = nil
-    if matchesAnyTag(lowered, CITIZEN_TAGS) then
-        side = "Citizen"
+    if matchesAnyTag(lowered, CIVIL_TAGS) then
+        side = "Civil"
     elseif matchesAnyTag(lowered, ARMY_TAGS) then
         side = "Army"
     end
@@ -495,9 +377,10 @@ end
 
 -- TeamCheck desligado: qualquer jogador exceto você.
 -- TeamCheck ligado: o script identifica o seu lado.
---   Você é [CI] Cidadão: só mira no exército (ignora outros [CI]).
---   Você é do exército (qualquer time listado): só mira em [CI] Cidadão (ignora todo o exército).
+--   Você é [CI] Cidadão ou [MF] Máfia (lado Civil): só mira nos 12 times do exército (ignora [CI] e [MF]).
+--   Você é do exército: só mira em [CI] Cidadão e [MF] Máfia (ignora todo o exército).
 --   Seu time não reconhecido: só ignora quem está no mesmo time que você.
+-- Um alvo com time fora das listas (ou sem time) nunca é alvo quando o seu lado é reconhecido.
 local function isValidTarget(player, teamCheck)
     if player == LocalPlayer then
         return false
@@ -505,10 +388,10 @@ local function isValidTarget(player, teamCheck)
     if teamCheck then
         local mySide = teamSide(LocalPlayer)
         local theirSide = teamSide(player)
-        if mySide == "Citizen" then
+        if mySide == "Civil" then
             return theirSide == "Army"
         elseif mySide == "Army" then
-            return theirSide == "Citizen"
+            return theirSide == "Civil"
         end
         return LocalPlayer.Team == nil or player.Team ~= LocalPlayer.Team
     end
@@ -888,6 +771,29 @@ local function findAimTarget(camera, center)
     return bestPart
 end
 
+-- Orientação final da câmera para o alvo.
+--   Centro: o alvo vai para o centro da tela (CFrame.lookAt), como sempre foi.
+--   Mouse (v1.9.22): o alvo vai para debaixo do cursor. Gira a câmera pelo menor arco entre a direção do raio que passa
+--   pelo cursor e a direção até o alvo, então o cursor "gruda" no alvo em vez de o alvo ir para o centro da tela.
+local function aimGoal(camera, origin, targetPosition)
+    local cameraCFrame = camera.CFrame
+    if Config.Aimbot.Origin ~= "Mouse" or not UserInputService.MouseEnabled then
+        return CFrame.lookAt(cameraCFrame.Position, targetPosition)
+    end
+    local toTarget = targetPosition - cameraCFrame.Position
+    if toTarget.Magnitude < 0.001 then
+        return cameraCFrame
+    end
+    local current = camera:ViewportPointToRay(origin.X, origin.Y).Direction.Unit
+    local wanted = toTarget.Unit
+    local axis = current:Cross(wanted)
+    if axis.Magnitude < 1e-5 then
+        return cameraCFrame   -- já alinhado (ou exatamente oposto: não há giro bem definido)
+    end
+    local angle = math.acos(math.clamp(current:Dot(wanted), -1, 1))
+    return CFrame.new(cameraCFrame.Position) * CFrame.fromAxisAngle(axis.Unit, angle) * cameraCFrame.Rotation
+end
+
 local function stepAimbot(deltaTime)
     local camera = workspace.CurrentCamera
     if not camera then
@@ -919,7 +825,7 @@ local function stepAimbot(deltaTime)
     end
 
     local alpha = 1 - (Config.Aimbot.Smoothing ^ (deltaTime * 60))
-    local goal = CFrame.lookAt(camera.CFrame.Position, target.Position)
+    local goal = aimGoal(camera, center, target.Position)
     camera.CFrame = camera.CFrame:Lerp(goal, alpha)
 end
 
@@ -1819,7 +1725,7 @@ local Schema = {
     { "Weapon", "FastReload", "bool" }, { "Weapon", "FastReloadFactor", "num", 2, 10 },
     -- Exercícios: só o tipo e a velocidade são salvos; "Enabled" nunca é restaurado (não inicia sozinho).
     { "Exercise", "Type", "enum", { "JumpingJack", "PushUp", "PullUp" } },
-    { "Exercise", "Speed", "num", 0, 2 },
+    { "Exercise", "Speed", "num", 0, 1 },
     { "Player", "FlyEnabled", "bool" }, { "Player", "FlySpeed", "num", 1, 100 },
     { "Player", "WalkSpeedEnabled", "bool" }, { "Player", "WalkSpeed", "num", 1, 100 },
     { "Player", "JumpEnabled", "bool" }, { "Player", "JumpPower", "num", 1, 100 },
@@ -2094,23 +2000,31 @@ end
 -- ═════════ 7g. MÓDULO EXERCÍCIOS (INÍCIO AUTOMÁTICO + RESPOSTA AOS BOTÕES DO JOGO) ═════════
 -- MEDIDO (prints do Explorer): menu PlayerGui.AtividadesFisicas.Main.Background.Buttons (Polichinelos, Barras,
 -- Flexões); animações Polichinelos, Flexões e FlexõesIdle; Remotes.Polichinelos existe (argumentos NÃO medidos).
--- MEDIDO no vídeo: o jogo desenha um botão circular em posição aleatória; ele aparece pequeno, cresce até o maior
--- tamanho (~0,5 s) e encolhe devagar até sumir, ~2,5 s depois de aparecer (aproximado, ±0,3 s; o vídeo tem taxa de
--- quadros variável). NÃO há medida de quando o jogo aceita o acerto.
+-- MEDIDO no vídeo 20261206_193146.mp4: o jogo desenha uma bolinha em posição aleatória (às vezes cortada na borda da
+-- tela); ela fica branca ~0,1 s, depois verde ~0,27 s e some ~0,4 s depois de aparecer (aproximado, ±0,07 s). NÃO há
+-- medida de quando o jogo aceita o acerto, nem se o verde quer dizer "respondido".
 -- INFORMADO pelo usuário: no PC as teclas são Q e E; no celular o botão diz "Tap".
 -- NÃO MEDIDO: classe/caminho do botão de resposta; janela de tempo em que o jogo aceita o acerto.
 --
--- Como funciona (v1.9.14):
+-- Como funciona (v1.9.16):
 --   1. Todo TextLabel/TextButton da PlayerGui entra em Exercise.Texts (evento DescendantAdded + revarredura a cada
 --      RESCAN_SECONDS, para não perder botões que o evento não entregou).
 --   2. A cada quadro, cada texto visível cujo conteúdo (ContentText, sem marcação RichText) seja q, e ou tap vira
 --      uma "aparição" acompanhada em Exercise.Tracked.
---   3. Uma aparição é respondida exatamente uma vez, depois de BaseAnswerSeconds / (1 + Speed) desde que apareceu
---      (nunca antes de StableSeconds com o texto igual).
+--   3. Uma aparição é respondida exatamente uma vez, depois de BaseAnswerSeconds / (1 + Speed) desde que apareceu,
+--      mas nunca antes de MinAnswerSeconds (v1.9.20) nem de StableSeconds com o texto igual.
 --   4. Uma aparição vira "nova" quando o texto muda, o centro pula mais de PROMPT_JUMP_PIXELS ou o botão volta a
 --      crescer depois de já ter encolhido (o crescimento do início da vida do botão nunca conta). Sumir da tela
 --      também encerra a aparição. Não há mais limites de tempo para reativar.
 --   5. PC: pressiona a tecla escrita no botão. Celular (ou texto "tap"): clica no centro do botão.
+--   6. "Fazer em quantidade": Exercise.BatchTarget guarda a meta. SUPOSIÇÃO NÃO MEDIDA: 1 repetição = 1 botão
+--      respondido (Exercise.Answered). Ao chegar na meta, Exercise.BatchFinishAt marca a hora em que Exercise.Finish
+--      desativa o exercício (espera a tecla/clique ser solto antes). Ligar/desligar pelo botão normal cancela a meta.
+--   7. Sem pausa por foco da janela, menu do Roblox, menu do jogo ou caixa de texto: só para ao desativar (ou meta).
+--   8. Só responde se o exercício em curso no jogo for o do script. O do jogo é reconhecido pelas animações tocando
+--      (playingExercises). Se a animação de OUTRO exercício toca e a do escolhido não, não responde nem inicia/reinicia
+--      (Exercise.Mismatch). Sem nenhuma animação reconhecida, responde como antes (Barras: nome da animação NÃO MEDIDO).
+--   9. Cliques virtuais (Tap e início pelo menu do jogo) esperam GuiService.MenuIsOpen ficar falso; teclas não esperam.
 -- NÃO VERIFICADO NO JOGO: nada disto foi executado dentro do jogo; a hora certa de apertar é propriedade do jogo.
 
 local EXERCISES, Exercise, setExerciseStatus, setExerciseActive, releaseExerciseKeys, stepExercise
@@ -2129,7 +2043,7 @@ EXERCISES = {
 local MAX_PROMPT_CANDIDATES = 4000
 local MAX_PROMPT_CHARS = 24
 local START_RETRY_SECONDS = 1
-local RESCAN_SECONDS = 1.5
+local RESCAN_SECONDS = 0.4   -- era 1,5 s até a 1.9.17; custo: um GetDescendants da PlayerGui a cada 0,4 s (NÃO MEDIDO)
 local PROMPT_JUMP_PIXELS = 120   -- centro que pula mais que isso = botão novo
 local SHRINK_RATIO = 0.85        -- o botão já encolheu pelo menos 15% do maior tamanho...
 local REGROW_RATIO = 1.3         -- ...e depois cresceu mais de 30% sobre o menor tamanho = botão novo no mesmo lugar
@@ -2142,6 +2056,12 @@ Exercise = {
     Detected = 0, Answered = 0, Missed = 0, Restarts = 0, LastActivityAt = 0, LastRescan = 0,
     CacheReady = false, StatusLabel = nil, LastStatus = nil,
     Available = VirtualInputManager ~= nil,
+    BatchTarget = nil,       -- meta de "Fazer em quantidade" (nil = sem limite)
+    BatchFinishAt = nil,     -- hora (os.clock) em que a meta foi atingida e o exercício será desativado
+    OnFinished = nil,        -- função da interface chamada ao terminar a meta (atualiza os controles)
+    TextCache = {}, TextCacheSize = 0,   -- [texto cru] = texto normalizado (evita refazer lower/gsub todo quadro)
+    Mismatch = false,        -- true enquanto o jogo está em outro exercício que não o escolhido no script
+    Limited = false,         -- true quando a velocidade pediria um atraso menor que MinAnswerSeconds (v1.9.20)
 }
 
 function setExerciseStatus(text)
@@ -2154,14 +2074,23 @@ function setExerciseStatus(text)
     end
 end
 
--- Fator da velocidade: 0,0 -> 1 (normal); 2,0 -> 3 (a resposta sai em um terço do atraso normal).
+-- Fator da velocidade: 0,0 -> 1 (normal); 1,0 -> 2 (a resposta sai na metade do atraso normal).
 local function speedFactor()
-    return 1 + math.clamp(Config.Exercise.Speed, 0, 2)
+    return 1 + math.clamp(Config.Exercise.Speed, 0, 1)
 end
 
 local function counters()
-    return string.format("(detectados %d, respondidos %d, perdidos %d, reinícios %d)",
+    local text = string.format("(detectados %d, respondidos %d, perdidos %d, reinícios %d)",
         Exercise.Detected, Exercise.Answered, Exercise.Missed, Exercise.Restarts)
+    if Exercise.BatchTarget then
+        text = string.format("[meta %d/%d] ", math.min(Exercise.Answered, Exercise.BatchTarget),
+            Exercise.BatchTarget) .. text
+    end
+    if Exercise.Limited then
+        text = text .. string.format(" [resposta limitada ao mínimo de %d ms]",
+            math.floor(Config.Exercise.MinAnswerSeconds * 1000 + 0.5))
+    end
+    return text
 end
 
 local function playerGui()
@@ -2257,7 +2186,17 @@ local function promptText(label)
     if #raw > MAX_PROMPT_CHARS then
         return ""
     end
-    return string.lower((string.gsub(raw, "[^%w]", "")))
+    local cached = Exercise.TextCache[raw]
+    if cached == nil then
+        if Exercise.TextCacheSize >= 2000 then
+            table.clear(Exercise.TextCache)
+            Exercise.TextCacheSize = 0
+        end
+        cached = string.lower((string.gsub(raw, "[^%w]", "")))
+        Exercise.TextCache[raw] = cached
+        Exercise.TextCacheSize = Exercise.TextCacheSize + 1
+    end
+    return cached
 end
 
 local function isPromptText(text)
@@ -2394,7 +2333,9 @@ end
 -- atraso cumprido) mais antiga, ou nil. Com seeding = true marca o que já está na tela como respondido.
 local function observePrompts(now, seeding)
     local bestLabel, bestEntry, bestDue = nil, nil, math.huge
-    local latency = math.max(Config.Exercise.StableSeconds, Config.Exercise.BaseAnswerSeconds / speedFactor())
+    local wanted = Config.Exercise.BaseAnswerSeconds / speedFactor()
+    Exercise.Limited = wanted < Config.Exercise.MinAnswerSeconds
+    local latency = math.max(Config.Exercise.StableSeconds, Config.Exercise.MinAnswerSeconds, wanted)
     for label in pairs(Exercise.Texts) do
         if not label.Parent then
             retire(label)
@@ -2514,6 +2455,8 @@ function setExerciseActive(enabled)
     Exercise.Hint = nil
     Exercise.Diag = nil
     Exercise.Detected, Exercise.Answered, Exercise.Missed, Exercise.Restarts = 0, 0, 0, 0
+    Exercise.BatchTarget, Exercise.BatchFinishAt = nil, nil   -- ligar/desligar manualmente cancela a meta
+    Exercise.Mismatch = false
     Exercise.LastActivityAt = os.clock()
     if not enabled then
         releaseExerciseKeys()
@@ -2531,6 +2474,48 @@ function setExerciseActive(enabled)
     end
 end
 
+-- Menu do Roblox (Esc) aberto. Um clique virtual com ele aberto cairia nos botões dele; as teclas Q/E não têm esse problema.
+function Exercise.MenuOpen()
+    local ok, open = pcall(function() return GuiService.MenuIsOpen end)
+    return ok and open == true
+end
+
+-- Aciona direto as conexões do botão do jogo (sem teclado nem mouse virtual). Retorna o nome do sinal acionado
+-- ("Activated", "MouseButton1Click" ou "MouseButton1Down") ou nil se não deu (sem getconnections, sem conexões ou erro).
+-- NÃO MEDIDO neste jogo: depende de o botão ser um GuiButton e de o jogo responder por essas conexões.
+function Exercise.TriggerButton(button)
+    if type(getconnections) ~= "function" then
+        return nil
+    end
+    for _, name in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down" }) do
+        local ok, connections = pcall(function() return getconnections(button[name]) end)
+        if ok and type(connections) == "table" and #connections > 0 then
+            local fired = false
+            for _, connection in ipairs(connections) do
+                if pcall(function() connection:Fire() end) then
+                    fired = true
+                end
+            end
+            if fired then
+                return name
+            end
+        end
+    end
+    return nil
+end
+
+-- Fim da meta de "Fazer em quantidade": desativa o autoexercício e avisa a interface.
+function Exercise.Finish()
+    local total = Exercise.BatchTarget or 0
+    local answered = Exercise.Answered
+    Config.Exercise.Enabled = false
+    setExerciseActive(false)   -- zera a meta e solta as teclas
+    setExerciseStatus(string.format("Meta concluída: %d de %d repetições. Autoexercício desativado.", answered, total))
+    if Exercise.OnFinished then
+        pcall(Exercise.OnFinished)
+    end
+end
+
 -- Ao renascer, o exercício escolhido é iniciado de novo (só se o automático estiver ligado).
 track(LocalPlayer.CharacterAdded:Connect(function()
     Exercise.LastActivityAt = os.clock()
@@ -2544,6 +2529,10 @@ local function tryStartExercise(selected, now)
         return
     end
     Exercise.NextStart = now + START_RETRY_SECONDS
+    if Exercise.MenuOpen() then
+        Exercise.Hint = "Menu do Roblox aberto: o clique de início espera ele fechar."
+        return
+    end
     local button = findStartButton(selected)
     if not button or not isGuiShown(button) then
         Exercise.Hint = "Abra o menu de atividades do jogo: o botão de " .. selected.label .. " não está visível."
@@ -2573,16 +2562,14 @@ function stepExercise()
         return
     end
     local now = os.clock()
-    if not Aim.WindowFocused then
-        Exercise.LastActivityAt = now
-        setExerciseStatus("Pausado: a janela do Roblox está sem foco. Clique no jogo. " .. counters())
+    -- Meta atingida: não responde mais nada; espera a tecla/clique ser solto e então desativa.
+    if Exercise.BatchFinishAt then
+        if now >= Exercise.BatchFinishAt then
+            Exercise.Finish()
+        end
         return
     end
-    if UserInputService:GetFocusedTextBox() then
-        Exercise.LastActivityAt = now
-        setExerciseStatus("Pausado: uma caixa de texto está com foco. Clique no jogo. " .. counters())
-        return
-    end
+    -- v1.9.16: sem pausa por janela sem foco, menu do Roblox, menu do jogo ou caixa de texto com foco.
     local selected = exerciseByValue(Config.Exercise.Type)
     if not selected then
         return
@@ -2600,6 +2587,31 @@ function stepExercise()
     end
 
     local playing = playingExercises(humanoid)
+
+    -- v1.9.16: só responde se o exercício em curso no jogo for o escolhido no script. Se a animação de OUTRO exercício
+    -- toca e a do escolhido não, não responde, não inicia e não reinicia (o vigia também fica parado).
+    if not playing[selected.value] then
+        local other = nil
+        for _, exercise in ipairs(EXERCISES) do
+            if playing[exercise.value] then
+                other = exercise
+                break
+            end
+        end
+        if other then
+            Exercise.LastActivityAt = now
+            if Exercise.Mismatch then
+                observePrompts(now, true)   -- o que aparece agora conta como já respondido: nada é respondido ao voltar
+            else
+                Exercise.Mismatch = true
+                seedPrompts()
+            end
+            setExerciseStatus(string.format("Parado: o jogo está em %s e o script está em %s. Escolha o mesmo exercício nos dois. %s",
+                other.label, selected.label, counters()))
+            return
+        end
+    end
+    Exercise.Mismatch = false
 
     -- Vigia: sem atividade por StallSeconds, libera os botões já respondidos que ainda se mexem (botão reaproveitado)
     -- e reinicia o exercício se a animação dele não estiver tocando. Texto parado na tela nunca é liberado.
@@ -2642,12 +2654,42 @@ function stepExercise()
     end
 
     local text = entry.text
-    local key = UserInputService.KeyboardEnabled and keyFromText(text) or nil
+    local typing = UserInputService:GetFocusedTextBox() ~= nil
+    -- v1.9.17: com o menu do Roblox aberto ou digitando, o jogo tende a ignorar tecla/clique virtual. Se o botão do
+    -- jogo for um GuiButton e o executor oferecer getconnections, aciona as conexões dele direto.
+    local viaSignal = nil
+    if typing or Exercise.MenuOpen() then
+        local target = clickTarget(label)
+        if target:IsA("GuiButton") then
+            viaSignal = Exercise.TriggerButton(target)
+        end
+    end
+    local key = nil
     local center = nil
-    if not key then
-        center = screenCenter(clickTarget(label))
-        if pointOverMenu(center) then
-            setExerciseStatus("Feche ou mova o menu do script: ele cobre o botão \"" .. text .. "\" do jogo.")
+    if not viaSignal then
+        key = UserInputService.KeyboardEnabled and keyFromText(text) or nil
+        if not key then
+            center = screenCenter(clickTarget(label))
+            -- Bolinha cortada na borda: o centro pode ficar fora da tela e o toque ali não acerta nada; leva para dentro.
+            local camera = workspace.CurrentCamera
+            if camera then
+                local size = camera.ViewportSize
+                center = Vector2.new(math.clamp(center.X, 2, math.max(2, size.X - 2)),
+                    math.clamp(center.Y, 2, math.max(2, size.Y - 2)))
+            end
+            if Exercise.MenuOpen() then
+                Exercise.LastActivityAt = now
+                setExerciseStatus("Aguardando: o menu do Roblox está aberto; o toque virtual espera ele fechar. " .. counters())
+                return
+            end
+            if pointOverMenu(center) then
+                setExerciseStatus("Feche ou mova o menu do script: ele cobre o botão \"" .. text .. "\" do jogo.")
+                return
+            end
+        elseif typing then
+            Exercise.LastActivityAt = now
+            setExerciseStatus("Digitando: não foi possível acionar o botão direto e a tecla \"" .. text
+                .. "\" seria digitada na caixa de texto. " .. counters())
             return
         end
     end
@@ -2657,15 +2699,23 @@ function stepExercise()
     Exercise.Diag = nil
     Exercise.LastActivityAt = now
     local done
-    if key then
+    if viaSignal then
+        done = true
+    elseif key then
         done = pressKey(key)
     else
         done = clickAt(center)
     end
     if done then
         Exercise.Answered = Exercise.Answered + 1
+        if Exercise.BatchTarget and Exercise.Answered >= Exercise.BatchTarget then
+            Exercise.BatchFinishAt = now + Config.Exercise.KeyHoldSeconds + 0.15
+        end
         local elapsed = math.floor((now - entry.firstSeen) * 1000 + 0.5)
-        if key then
+        if viaSignal then
+            setExerciseStatus(string.format("Acionou direto o botão \"%s\" (%s) %d ms depois que ele apareceu %s.",
+                text, viaSignal, elapsed, counters()))
+        elseif key then
             setExerciseStatus(string.format("Pressionou %s %d ms depois que o botão apareceu %s.",
                 key.Name, elapsed, counters()))
         else
@@ -2927,6 +2977,7 @@ local function refreshUi()
     end
 end
 Persist.AfterLoad = refreshUi
+Exercise.OnFinished = refreshUi
 
 -- Elementos que dependem da cor de destaque registram aqui uma função de repintura.
 local AccentRefreshers = {}
@@ -3224,7 +3275,6 @@ local function addSlider(page, text, min, max, step, initial, formatter, onChang
     if getValue then
         UiSync[#UiSync + 1] = function() setValue(getValue(), false) end
     end
-    return { Set = function(value) setValue(value, false) end }
 end
 
 local function addChoice(page, text, options, initial, onChange, getValue)
@@ -3619,29 +3669,6 @@ end
 addButton(infoPage, "Ocultar menu", Theme.ElementHi, function() Main.Visible = false end)
 addButton(infoPage, "Descarregar menu", Theme.Danger, unload)
 addNote(infoPage, "Para reabrir o menu use a tecla escolhida (PC) ou o botão \"A\".")
-
-addSection(infoPage, "Atualizações")
-for _, update in ipairs(Updates) do
-    local card = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
-        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = infoPage,
-    })
-    addCorner(card, 8)
-    new("UIPadding", {
-        PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = card,
-    })
-    new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = card })
-    local heading = makeLabel(card, "Atualização " .. update.version, {
-        Size = UDim2.new(1, 0, 0, 18), Font = FontBold, TextSize = 14, LayoutOrder = 1,
-    })
-    onAccent(function() heading.TextColor3 = Palette.Accent end)
-    makeLabel(card, table.concat(update.notes, "\n"), {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
-        TextTruncate = Enum.TextTruncate.None, TextYAlignment = Enum.TextYAlignment.Top,
-        TextSize = 12, TextColor3 = Theme.SubText, LayoutOrder = 2,
-    })
-end
 end
 
 -- Aba: Player ------------------------------------------------------------------------------------
@@ -3670,7 +3697,8 @@ addToggle(playerPage, "Pulo infinito", Config.Player.InfiniteJump, function(v) C
 
 -- Aba: Exercícios ----------------------------------------------------------------------------------
 -- Fica entre Player e Combate (a ordem das abas segue a ordem de criação).
--- Só três controles: Ativar exercício, Tipo de exercício e Velocidade (mais a linha de status).
+-- Controles: Ativar exercício, Tipo de exercício, Velocidade, "Fazer em quantidade" (botão + barra 0 a 1000 +
+-- caixa de texto) e a linha de status.
 
 local exercisePage = createTab("Exercícios")
 
@@ -3701,8 +3729,126 @@ do
     })
 end
 
-addSlider(exercisePage, "Velocidade (todos os exercícios)", 0, 2.0, 0.1, Config.Exercise.Speed, exerciseSpeedFormat,
+addSlider(exercisePage, "Velocidade (todos os exercícios)", 0, 1.0, 0.1, Config.Exercise.Speed, exerciseSpeedFormat,
     function(v) Config.Exercise.Speed = v end, function() return Config.Exercise.Speed end)
+
+-- "Fazer em quantidade": botão no topo, barra de 0 a 1000 e caixa de texto ao lado (digitar ou arrastar).
+-- Ao apertar o botão o autoexercício liga com a meta escolhida e se desativa sozinho ao chegar nela
+-- (Exercise.BatchTarget / Exercise.Finish, na seção 7g).
+do
+    local MAX_REPS = 1000
+    local row = makeRow(exercisePage, 108)
+    local startButton = new("TextButton", {
+        Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 32), AutoButtonColor = true,
+        Text = "Fazer em quantidade", Font = FontBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0, Parent = row,
+    })
+    addCorner(startButton, 8)
+    onAccent(function() startButton.BackgroundColor3 = Palette.Accent end)
+    makeLabel(row, "Quantidade de repetições", {
+        Position = UDim2.fromOffset(12, 50), Size = UDim2.new(1, -24, 0, 18), TextSize = 12, TextColor3 = Theme.SubText,
+    })
+
+    local bar = new("Frame", {
+        Position = UDim2.new(0, 12, 0, 85), Size = UDim2.new(1, -92, 0, 6),
+        BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Parent = row,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = bar })
+    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, Parent = bar })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
+    onAccent(function() fill.BackgroundColor3 = Palette.Accent end)
+    local knob = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = bar,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+    local hit = new("TextButton", {
+        BackgroundTransparency = 1, Text = "", Position = UDim2.fromOffset(0, 74),
+        Size = UDim2.new(1, -80, 0, 28), Parent = row,
+    })
+    local box = new("TextBox", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0, 88), Size = UDim2.fromOffset(60, 26),
+        BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Font = FontMedium, TextSize = 13,
+        TextColor3 = Theme.Text, PlaceholderText = "0", PlaceholderColor3 = Theme.SubText,
+        ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Center, Text = "", Parent = row,
+    })
+    addCorner(box, 6)
+
+    local amount = math.clamp(math.floor(Config.Exercise.Reps + 0.5), 0, MAX_REPS)
+    local dragging = false
+    local function render()
+        local alpha = amount / MAX_REPS
+        fill.Size = UDim2.fromScale(alpha, 1)
+        knob.Position = UDim2.fromScale(alpha, 0.5)
+        if dragging or not box:IsFocused() then
+            box.Text = tostring(amount)
+        end
+    end
+    local function setAmount(value)
+        amount = math.clamp(math.floor(value + 0.5), 0, MAX_REPS)
+        Config.Exercise.Reps = amount
+        render()
+    end
+    local function fromInput(input)
+        local width = bar.AbsoluteSize.X
+        if width <= 0 then
+            return
+        end
+        setAmount(MAX_REPS * math.clamp((input.Position.X - bar.AbsolutePosition.X) / width, 0, 1))
+    end
+
+    hit.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            box:ReleaseFocus()
+            fromInput(input)
+        end
+    end)
+    track(UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            fromInput(input)
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+    box.FocusLost:Connect(function()
+        local digits = string.sub((string.gsub(box.Text, "[^%d]", "")), 1, 6)
+        local typed = tonumber(digits)
+        if typed then
+            setAmount(typed)
+        end
+        box.Text = tostring(amount)
+    end)
+
+    startButton.Activated:Connect(function()
+        if amount < 1 then
+            setExerciseStatus("Escolha uma quantidade maior que 0 antes de usar Fazer em quantidade.")
+            return
+        end
+        if not Config.Exercise.Type then
+            setExerciseStatus("Selecione primeiro o tipo de exercício.")
+            return
+        end
+        if not Exercise.Available then
+            setExerciseStatus("VirtualInputManager indisponível: o script não consegue enviar tecla nem clique.")
+            return
+        end
+        Config.Exercise.Enabled = true
+        setExerciseActive(true)          -- zera os contadores e cancela qualquer meta anterior
+        Exercise.BatchTarget = amount
+        refreshUi()                      -- liga o botão "Ativar exercício"
+    end)
+
+    UiSync[#UiSync + 1] = function() setAmount(Config.Exercise.Reps) end
+    render()
+end
+
 Exercise.StatusLabel = addNote(exercisePage, "")
 
 -- Aba: Combate ---------------------------------------------------------------------------------------
@@ -3730,7 +3876,6 @@ addColorChoice(combatPage, "Cor do ESP (todas as funções)", "Esp")
 
 addSection(combatPage, "Aimbot")
 addToggle(combatPage, "Ativar aimbot", Config.Aimbot.Enabled, function(v) Config.Aimbot.Enabled = v end, function() return Config.Aimbot.Enabled end)
-addNote(combatPage, "O aimbot só trava a mira quando você está com uma arma na mão.")
 addToggle(combatPage, "TeamCheck", Config.Team.Enabled, function(v) Config.Team.Enabled = v end, function() return Config.Team.Enabled end)
 do
     local function getPlayerOptions()
@@ -3779,7 +3924,6 @@ addChoice(combatPage, "Origem da mira", {
     { label = "Mouse", value = "Mouse" },
     { label = "Centro", value = "Center" },
 }, Config.Trigger.Origin, function(v) Config.Trigger.Origin = v end, function() return Config.Trigger.Origin end)
-addNote(combatPage, "Mouse: atira só com o shift lock desligado. Centro: atira só com o shift lock ligado.")
 
 addSection(combatPage, "Hitbox")
 addToggle(combatPage, "Ativar hitbox", Config.Hitbox.Enabled, function(v) Config.Hitbox.Enabled = v end, function() return Config.Hitbox.Enabled end)
@@ -3965,7 +4109,10 @@ track(UserInputService.WindowFocused:Connect(function() Aim.WindowFocused = true
 track(UserInputService.WindowFocusReleased:Connect(function()
     Aim.WindowFocused = false
     releaseTrigger()
-    releaseExerciseKeys()
+    -- v1.9.16: com o exercício ligado ele continua sem foco; a tecla já solta sozinha após KeyHoldSeconds
+    if not Config.Exercise.Enabled then
+        releaseExerciseKeys()
+    end
 end))
 
 track(Players.PlayerRemoving:Connect(function(player)
