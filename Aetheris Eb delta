@@ -1,5 +1,5 @@
 --[[
-    Aetheris EB do Delta PvP  ·  v1.9.23
+    Aetheris EB do Delta PvP  ·  v1.9.24
     Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
     · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Config (Booster FPS, Anti AFK, configurações salvas)
 
@@ -16,8 +16,7 @@
         6b. Módulo Triggerbot
         7. Módulo Hitbox
         7b. Módulo Armas (sem recoil, munição infinita, auto recarregar, recarga rápida)
-        7c. Módulo Loja (comprar/equipar)
-        7d. Gravador de remotes (para descobrir a compra)
+        7c. Módulo Loja (abre a loja de armas do jogo)
         7e. Booster FPS e Anti AFK
         7f. Configurações salvas (arquivos do executor)
         7g. Módulo Exercícios (clica no botão do exercício no menu do jogo e responde aos botões Q/E/Tap sem pular nenhum;
@@ -40,7 +39,7 @@
 
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
         Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
-        Shop.Handlers.Buy / Equip / Owns (NÃO DEFINIDOS: ver seção 7c),
+        Shop.open (seção 7c): qual instância abre a loja e o título "LOJA DE ARMAS" como TextLabel (NÃO MEDIDOS),
         detecção do shift lock (MouseBehavior == LockCenter) usada pelo triggerbot,
         funções de arquivo do executor (writefile/readfile/isfile/isfolder/makefolder/listfiles/delfile),
         TeamCheck, v1.9.21: as tags [mf]/"máfia"/"mafia" (Team.Name do time da Máfia) NÃO foram medidas; confirme com
@@ -101,7 +100,7 @@ local HUB_NAME      = "Aetheris EB do Delta PvP"
 local AIM_BIND_NAME = "AetherisEB_Aimbot"
 local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Info (PC)
 
-local VERSION      = "1.9.23"
+local VERSION      = "1.9.24"
 
 -- ═════════════════════════════ 2. CONFIGURAÇÃO E PALETA ═════════════════════════════
 
@@ -171,11 +170,6 @@ local Config = {
         ReloadAnimPatterns = { "reload", "recarreg" },
         ReloadKey       = Enum.KeyCode.R,      -- SUPOSIÇÃO: tecla de recarregar do jogo
         ReloadCooldown  = 0.35,                -- segundos entre tentativas
-    },
-    Shop = {
-        BuyTimeout = 5,                        -- segundos esperando a arma aparecer após a compra
-        -- Nomes alternativos da ferramenta (usados só para reconhecer a arma na mochila).
-        Aliases = { ["FACA"] = { "Knife" } },
     },
     Exercise = {
         Enabled  = false,                      -- não é salvo nas configurações: nunca inicia sozinho ao executar
@@ -1394,24 +1388,21 @@ function stepFastReloadAnim()
 end
 end
 
--- ═════════════════════════════ 7c. MÓDULO LOJA (COMPRAR/EQUIPAR) ═════════════════════════════
-
-local WEAPON_LIST = {
-    "AK-47", "FAMAS", "G36C", "HK418", "M18", "M4A1", "MP40", "MP5", "P90", "REMINGTON 870",
-    "SKS", "SAIGA-12", "BERETTA", "DEAGLE", "G19", "REVOLVER", "SAWED-OFF", "FACA",
-}
-
-local Shop = {
-    Busy = false,
-    StatusLabel = nil,
-    -- NÃO DEFINIDO: a compra (e, em inventários que não usam Tools, o equipar e a checagem de posse)
-    -- depende dos remotes/funções do jogo, que ainda não foram medidos. Preencha com o que o
-    -- Gravador de remotes mostrar ao comprar uma arma manualmente. Formato:
-    --     Shop.Handlers.Buy   = function(weaponName) <chamar o remote de compra com os argumentos reais> end
-    --     Shop.Handlers.Equip = function(weaponName, tool) <opcional; sem isso usa Humanoid:EquipTool> end
-    --     Shop.Handlers.Owns  = function(weaponName) return <true/false> end  -- opcional; evita recomprar
-    Handlers = { Buy = nil, Equip = nil, Owns = nil },
-}
+-- ═════════════════════════════ 7c. MÓDULO LOJA (ABRIR A LOJA DE ARMAS DO JOGO) ═════════════════════════════
+-- O botão "Comprar/equipar arma" (aba Combate) abre a janela "LOJA DE ARMAS" do próprio jogo; comprar e equipar
+-- são feitos nela. MEDIDO (print do Explorer): existem Workspace.Map.Npcs.NPC_LojaDeArmas e
+-- Workspace.Map.Sistemas.LojaDeArmas, e o título da janela é "LOJA DE ARMAS".
+-- NÃO MEDIDO: qual instância abre a janela (ProximityPrompt, ClickDetector ou outro), se o título é um
+-- TextLabel (a confirmação depende disso) e se o executor oferece fireproximityprompt/fireclickdetector.
+-- Ordem das tentativas: gatilho que já abriu a loja antes (lembrado na sessão), ProximityPrompt do NPC/sistema,
+-- ClickDetector, e por último mostrar à força a janela se ela já existir escondida na PlayerGui.
+-- Cada passo é impresso no console como [Aetheris LOJA], com o tempo gasto até a janela aparecer.
+-- v1.9.24 (mais rápido): a janela é checada a cada PollSeconds (era 0,15 s) pelo título já encontrado, sem varrer a
+-- PlayerGui inteira a cada checagem (a varredura completa só roda a cada RescanSeconds); um gatilho que não abre a
+-- janela espera ConfirmSeconds (era 1,5 s). ConfirmSeconds NÃO está calibrado: se o servidor demora mais que isso
+-- para abrir a janela, o script passa ao gatilho seguinte antes da hora; aumente o valor se o console mostrar isso.
+local Shop = { Busy = false, StatusLabel = nil, MaxTriggers = 6, ConfirmSeconds = 0.8, PollSeconds = 0.05,
+    RescanSeconds = 0.2, WindowTitle = nil, LastTrigger = nil }
 
 local function setShopStatus(text)
     if Shop.StatusLabel and Shop.StatusLabel.Parent then
@@ -1419,169 +1410,224 @@ local function setShopStatus(text)
     end
 end
 
-local function normalizeName(text)
+function Shop.log(text)
+    print("[Aetheris LOJA] " .. text)
+end
+
+function Shop.normalize(text)
     return (string.lower(text):gsub("[^%w]", ""))
 end
 
-local function findOwnedTool(weapon)
-    local wanted = { [normalizeName(weapon)] = true }
-    for _, alias in ipairs(Config.Shop.Aliases[weapon] or {}) do
-        wanted[normalizeName(alias)] = true
+function Shop.isShown(object)
+    local node = object
+    while node do
+        if node:IsA("GuiObject") and not node.Visible then
+            return false
+        end
+        if node:IsA("LayerCollector") and not node.Enabled then
+            return false
+        end
+        node = node.Parent
     end
-    local containers = {}
-    if LocalPlayer.Character then
-        containers[#containers + 1] = LocalPlayer.Character
+    return true
+end
+
+-- Procura o título "LOJA DE ARMAS" na PlayerGui (ignora o próprio menu do script).
+-- Devolve (objeto, visível). Prefere um título visível; senão devolve um escondido.
+function Shop.findWindow()
+    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+        return nil, false
     end
-    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-    if backpack then
-        containers[#containers + 1] = backpack
+    local hidden = nil
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if (object:IsA("TextLabel") or object:IsA("TextButton")) and Shop.normalize(object.Text) == "lojadearmas"
+            and not object:IsDescendantOf(MenuGui) and not object:IsDescendantOf(OverlayGui) then
+            if Shop.isShown(object) then
+                Shop.WindowTitle = object
+                return object, true
+            end
+            hidden = hidden or object
+        end
     end
-    for _, container in ipairs(containers) do
-        for _, child in ipairs(container:GetChildren()) do
-            if child:IsA("Tool") and wanted[normalizeName(child.Name)] then
-                return child
+    Shop.WindowTitle = hidden
+    return hidden, false
+end
+
+-- Checagem barata: o título já encontrado ainda existe, ainda diz "LOJA DE ARMAS" e está visível.
+function Shop.cachedShown()
+    local title = Shop.WindowTitle
+    return title ~= nil and title:IsDescendantOf(game) and Shop.normalize(title.Text) == "lojadearmas"
+        and Shop.isShown(title)
+end
+
+function Shop.waitShown(seconds)
+    local deadline = os.clock() + seconds
+    local nextScan = 0
+    repeat
+        if Shop.cachedShown() then
+            return true
+        end
+        if os.clock() >= nextScan then
+            local _, shown = Shop.findWindow()
+            if shown then
+                return true
+            end
+            nextScan = os.clock() + Shop.RescanSeconds
+        end
+        task.wait(Shop.PollSeconds)
+    until os.clock() > deadline
+    return false
+end
+
+-- Devolve a lista de gatilhos (ProximityPrompt e ClickDetector) do NPC e do sistema da loja, e quantas raízes existem.
+function Shop.findTriggers()
+    local map = workspace:FindFirstChild("Map")
+    local npcs = map and map:FindFirstChild("Npcs")
+    local systems = map and map:FindFirstChild("Sistemas")
+    local roots = {}
+    local npc = npcs and npcs:FindFirstChild("NPC_LojaDeArmas")
+    local system = systems and systems:FindFirstChild("LojaDeArmas")
+    if npc then
+        roots[#roots + 1] = npc
+    end
+    if system then
+        roots[#roots + 1] = system
+    end
+    local prompts, clickers = {}, {}
+    for _, root in ipairs(roots) do
+        for _, object in ipairs(root:GetDescendants()) do
+            if object:IsA("ProximityPrompt") then
+                prompts[#prompts + 1] = object
+            elseif object:IsA("ClickDetector") then
+                clickers[#clickers + 1] = object
             end
         end
     end
-    return nil
+    return prompts, clickers, #roots
 end
 
-local function ownsWeapon(weapon)
-    if Shop.Handlers.Owns then
-        local ok, result = pcall(Shop.Handlers.Owns, weapon)
-        return ok and result == true
+-- Aciona um gatilho, espera a janela aparecer e devolve se ela apareceu. As mudanças locais de distância e
+-- linha de visão do gatilho são desfeitas no fim.
+function Shop.trigger(object)
+    local savedDistance, savedLineOfSight, savedEnabled = object.MaxActivationDistance, nil, nil
+    object.MaxActivationDistance = 100000
+    if object:IsA("ProximityPrompt") then
+        savedLineOfSight, savedEnabled = object.RequiresLineOfSight, object.Enabled
+        object.RequiresLineOfSight = false
+        object.Enabled = true
     end
-    return findOwnedTool(weapon) ~= nil
+    local ok, err = pcall(function()
+        if object:IsA("ProximityPrompt") then
+            if type(fireproximityprompt) == "function" then
+                fireproximityprompt(object)
+            else
+                object:InputHoldBegin()
+                task.wait(object.HoldDuration + 0.1)
+                object:InputHoldEnd()
+            end
+        elseif type(fireclickdetector) == "function" then
+            fireclickdetector(object)
+        else
+            error("o executor não oferece fireclickdetector")
+        end
+    end)
+    local shown = ok and Shop.waitShown(Shop.ConfirmSeconds) or false
+    object.MaxActivationDistance = savedDistance
+    if object:IsA("ProximityPrompt") then
+        object.RequiresLineOfSight = savedLineOfSight
+        object.Enabled = savedEnabled
+    end
+    Shop.log(string.format("%s %s -> %s", object.ClassName, object:GetFullName(),
+        ok and (shown and "janela apareceu" or "acionado, janela não detectada") or ("erro: " .. tostring(err))))
+    return shown
 end
 
-local function equipOrBuy(weapon)
+-- Último recurso: a janela já existe na PlayerGui, só está escondida. Liga cada ancestral escondido.
+function Shop.forceShow(window)
+    local node = window
+    while node do
+        if node:IsA("GuiObject") and not node.Visible then
+            node.Visible = true
+        end
+        if node:IsA("LayerCollector") and not node.Enabled then
+            node.Enabled = true
+        end
+        node = node.Parent
+    end
+end
+
+function Shop.open()
     if Shop.Busy then
         return
     end
     Shop.Busy = true
     task.spawn(function()
         local ok, err = pcall(function()
-            if not ownsWeapon(weapon) then
-                if not Shop.Handlers.Buy then
-                    setShopStatus("Compra não configurada (Shop.Handlers.Buy). Use o Gravador de remotes.")
+            if Shop.cachedShown() or select(2, Shop.findWindow()) then
+                setShopStatus("A loja de armas já está aberta.")
+                return
+            end
+            setShopStatus("Abrindo a loja de armas...")
+            local started = os.clock()
+
+            -- Caminho rápido: o gatilho que abriu a loja da última vez, sem varrer o mapa de novo.
+            local remembered = Shop.LastTrigger
+            if remembered and remembered:IsDescendantOf(game) then
+                if Shop.trigger(remembered) then
+                    Shop.log(string.format("janela aberta em %.2f s (gatilho lembrado)", os.clock() - started))
+                    setShopStatus("Loja de armas aberta. Compre ou equipe na janela do jogo.")
                     return
                 end
-                setShopStatus("Comprando " .. weapon .. "...")
-                local okBuy, buyError = pcall(Shop.Handlers.Buy, weapon)
-                if not okBuy then
-                    setShopStatus("Falha na compra: " .. tostring(buyError))
-                    return
-                end
-                local deadline = os.clock() + Config.Shop.BuyTimeout
-                repeat
-                    task.wait(0.1)
-                until ownsWeapon(weapon) or os.clock() > deadline
-                if not ownsWeapon(weapon) then
-                    setShopStatus("Compra enviada, mas a arma não apareceu em " .. Config.Shop.BuyTimeout .. " s.")
-                    return
+            end
+            Shop.LastTrigger = nil
+
+            local prompts, clickers, rootCount = Shop.findTriggers()
+            Shop.log(string.format("raízes encontradas: %d/2 | ProximityPrompt: %d | ClickDetector: %d | fireproximityprompt: %s | fireclickdetector: %s",
+                rootCount, #prompts, #clickers, tostring(type(fireproximityprompt) == "function"),
+                tostring(type(fireclickdetector) == "function")))
+
+            local attempts = 0
+            for _, list in ipairs({ prompts, clickers }) do
+                for _, object in ipairs(list) do
+                    if attempts >= Shop.MaxTriggers then
+                        break
+                    end
+                    if object ~= remembered then
+                        attempts = attempts + 1
+                        if Shop.trigger(object) then
+                            Shop.LastTrigger = object
+                            Shop.log(string.format("janela aberta em %.2f s", os.clock() - started))
+                            setShopStatus("Loja de armas aberta. Compre ou equipe na janela do jogo.")
+                            return
+                        end
+                    end
                 end
             end
 
-            local tool = findOwnedTool(weapon)
-            if Shop.Handlers.Equip then
-                local okEquip, equipError = pcall(Shop.Handlers.Equip, weapon, tool)
-                setShopStatus(okEquip and ("Equipada: " .. weapon) or ("Falha ao equipar: " .. tostring(equipError)))
+            local window = Shop.findWindow()
+            if window then
+                Shop.forceShow(window)
+                Shop.log("janela mostrada à força: " .. window:GetFullName())
+                setShopStatus(attempts > 0 and "Nenhum gatilho abriu a loja; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade)."
+                    or "Sem gatilho no mapa; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade).")
                 return
             end
-            if not tool then
-                setShopStatus("Arma não encontrada como Tool; configure Shop.Handlers.Equip.")
-                return
+
+            if rootCount == 0 then
+                setShopStatus("NPC_LojaDeArmas e LojaDeArmas não estão carregados no cliente. Vá até a loja e tente de novo.")
+            elseif attempts == 0 then
+                setShopStatus("Achei o NPC/sistema da loja, mas sem ProximityPrompt nem ClickDetector. Veja o console [Aetheris LOJA].")
+            else
+                setShopStatus("Acionei " .. attempts .. " gatilho(s), mas não detectei a janela da loja. Veja o console [Aetheris LOJA].")
             end
-            local _, humanoid = getLiveCharacter(LocalPlayer)
-            if not humanoid then
-                setShopStatus("Personagem indisponível (morto ou carregando).")
-                return
-            end
-            if tool.Parent == LocalPlayer.Character then
-                setShopStatus("Já equipada: " .. weapon)
-                return
-            end
-            humanoid:EquipTool(tool)
-            setShopStatus("Equipada: " .. weapon)
         end)
         if not ok then
             setShopStatus("Erro: " .. tostring(err))
+            Shop.log("erro: " .. tostring(err))
         end
         Shop.Busy = false
     end)
-end
-
--- ═════════════════════════ 7d. GRAVADOR DE REMOTES (DESCOBRIR A COMPRA) ═════════════════════════
--- Com o gravador ligado, compre/equipe uma arma manualmente: cada FireServer/InvokeServer é
--- impresso no console com caminho e argumentos. Use isso para preencher Shop.Handlers.
--- O hook de __namecall não pode ser removido com segurança: ao descarregar, ele permanece
--- instalado como passagem direta (sem registrar nada).
-
-local Recorder = { Enabled = false, Busy = false, Installed = false, Log = {} }
-
-local function describeValue(value, depth)
-    local kind = typeof(value)
-    if kind == "string" then
-        return string.format("%q", value)
-    elseif kind == "Instance" then
-        return "<" .. value:GetFullName() .. ">"
-    elseif kind == "table" then
-        if depth >= 2 then
-            return "{...}"
-        end
-        local parts, count = {}, 0
-        for key, item in pairs(value) do
-            count = count + 1
-            if count > 8 then
-                parts[#parts + 1] = "..."
-                break
-            end
-            parts[#parts + 1] = "[" .. describeValue(key, depth + 1) .. "]=" .. describeValue(item, depth + 1)
-        end
-        return "{" .. table.concat(parts, ", ") .. "}"
-    end
-    return tostring(value)
-end
-
-local function logRemoteCall(remote, method, ...)
-    local arguments = {}
-    for index = 1, select("#", ...) do
-        arguments[index] = describeValue((select(index, ...)), 0)
-    end
-    local line = string.format("[Aetheris REC] %s:%s(%s)", remote:GetFullName(), method, table.concat(arguments, ", "))
-    Recorder.Log[#Recorder.Log + 1] = line
-    if #Recorder.Log > 50 then
-        table.remove(Recorder.Log, 1)
-    end
-    print(line)
-end
-
-local function installRecorder()
-    if Recorder.Installed then
-        return true
-    end
-    if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function"
-        or type(newcclosure) ~= "function" then
-        return false
-    end
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if Recorder.Enabled and not Recorder.Busy then
-            local method = getnamecallmethod()
-            if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance"
-                and (self.ClassName == "RemoteEvent" or self.ClassName == "RemoteFunction") then
-                Recorder.Busy = true
-                pcall(logRemoteCall, self, method, ...)
-                Recorder.Busy = false
-                if type(setnamecallmethod) == "function" then
-                    setnamecallmethod(method)
-                end
-            end
-        end
-        return oldNamecall(self, ...)
-    end))
-    Recorder.Installed = true
-    return true
 end
 
 -- ═══════════════════════════ 7e. BOOSTER FPS E ANTI AFK ═══════════════════════════
@@ -2999,7 +3045,6 @@ local function unload()
         pcall(function() connection:Disconnect() end)
     end
     table.clear(Connections)
-    Recorder.Enabled = false
     Config.Exercise.Enabled = false
     releaseExerciseKeys()
     releaseTrigger()
@@ -4022,27 +4067,8 @@ addSlider(combatPage, "Fator da recarga rápida", 2, 10, 1, Config.Weapon.FastRe
 addButton(combatPage, "Reescanear armas", Theme.ElementHi, function() resetWeaponScan() end)
 
 addSection(combatPage, "Loja de armas")
-addDropdown(combatPage, "Arma (comprar/equipar)", (function()
-    local options = {}
-    for _, weapon in ipairs(WEAPON_LIST) do
-        options[#options + 1] = { label = weapon, value = weapon }
-    end
-    return options
-end)(), {
-    multi = false, initial = nil, closeOnSelect = true, placeholder = "Selecionar arma",
-    onSelect = function(weapon) equipOrBuy(weapon) end,
-})
+addButton(combatPage, "Comprar/equipar arma", Theme.ElementHi, function() Shop.open() end)
 Shop.StatusLabel = addNote(combatPage, "")
-
-addSection(combatPage, "Ferramentas")
-addToggle(combatPage, "Gravar remotes (descobrir compra)", Recorder.Enabled, function(v)
-    if v and not installRecorder() then
-        setShopStatus("Gravador indisponível: o executor não oferece hookmetamethod/getnamecallmethod.")
-        Recorder.Enabled = false
-        return
-    end
-    Recorder.Enabled = v
-end)
 
 -- Aba: Config ------------------------------------------------------------------------------------------
 
