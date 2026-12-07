@@ -12,7 +12,7 @@
         3. Infraestrutura (conexões, GUI raiz)
         4. Utilidades de jogo (inclui TeamCheck)
         5. Módulo ESP
-        6. Módulo Aimbot (só trava com uma arma/Tool na mão)
+        6. Módulo Aimbot (só trava com uma das 13 armas permitidas na mão e sem parede entre você e o alvo)
         6b. Módulo Triggerbot
         7. Módulo Hitbox
         7b. Módulo Armas (sem recoil, munição infinita, auto recarregar, recarga rápida)
@@ -737,16 +737,59 @@ local function getOrigin(camera, mode)
     return camera.ViewportSize / 2 + Config.Aimbot.CenterOffset
 end
 
--- O aimbot só trava a mira com uma arma na mão: qualquer Tool equipada (filha direta do personagem).
--- SUPOSIÇÃO: neste jogo, "arma na mão" = Tool equipada; a faca (FACA) também conta como Tool.
+-- O aimbot só trava a mira com uma destas armas na mão (v1.9.24): a Tool equipada (filha direta do personagem)
+-- precisa ter o nome de uma delas. Pistolas, FACA e qualquer outro item na mão não ativam o aimbot.
+-- A comparação ignora maiúsculas, espaços e símbolos ("AK-47" = "ak47", "REMINGTON 870" = "remington870").
+-- NÃO MEDIDO: o Name real de cada Tool no jogo. Se alguma arma não ativar o aimbot, rode
+-- print(game.Players.LocalPlayer.Character:FindFirstChildOfClass("Tool").Name) com ela equipada e ajuste a lista.
+Aim.WeaponNames = {
+    "AK-47", "FAL", "FAMAS", "G36C", "HK416", "M16", "M4A1", "MP40", "MP5", "P90", "REMINGTON 870", "SKS", "SAIGA-12",
+}
+Aim.AllowedWeapons = {}
+for _, weaponName in ipairs(Aim.WeaponNames) do
+    Aim.AllowedWeapons[(string.lower(weaponName):gsub("[^%w]", ""))] = true
+end
+
 local function hasWeaponInHand()
     local character = LocalPlayer.Character
-    return character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil
+    if not character then
+        return false
+    end
+    for _, child in ipairs(character:GetChildren()) do
+        if child:IsA("Tool") and Aim.AllowedWeapons[(string.lower(child.Name):gsub("[^%w]", ""))] then
+            return true
+        end
+    end
+    return false
+end
+
+-- Parede (v1.9.24; funções dentro de Aim para não gastar variáveis locais do chunk): raio da câmera até o ponto da mira. Todos os personagens de jogadores ficam fora do raio
+-- (só o cenário bloqueia, outro jogador na frente não conta como parede) e peças com CanCollide desligado
+-- são ignoradas. NÃO MEDIDO neste jogo: se vidros, grades ou folhagem têm CanCollide ligado, eles contam como parede.
+Aim.WallParams = RaycastParams.new()
+Aim.WallParams.FilterType = Enum.RaycastFilterType.Exclude
+Aim.WallParams.IgnoreWater = true
+Aim.WallParams.RespectCanCollide = true
+
+function Aim.refreshWallFilter()
+    local filter = {}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.Character then
+            filter[#filter + 1] = player.Character
+        end
+    end
+    Aim.WallParams.FilterDescendantsInstances = filter
+end
+
+function Aim.isBehindWall(camera, part)
+    local origin = camera.CFrame.Position
+    return workspace:Raycast(origin, part.Position - origin, Aim.WallParams) ~= nil
 end
 
 local function findAimTarget(camera, center)
     local bestPart = nil
     local bestDistance = math.huge   -- distância no mundo (studs) até a câmera
+    Aim.refreshWallFilter()
     for _, player in ipairs(Players:GetPlayers()) do
         if isValidTarget(player, Config.Team.Enabled) and isAimPlayer(player) then
             local character, _, root = getLiveCharacter(player)
@@ -758,7 +801,8 @@ local function findAimTarget(camera, center)
                         local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
                         if screenDistance <= Config.Aimbot.FovRadius then
                             local worldDistance = (part.Position - camera.CFrame.Position).Magnitude
-                            if worldDistance < bestDistance then
+                            -- Só testa a parede se este alvo for melhor que o atual (poupa raycasts).
+                            if worldDistance < bestDistance and not Aim.isBehindWall(camera, part) then
                                 bestPart = part
                                 bestDistance = worldDistance
                             end
@@ -1028,10 +1072,36 @@ local function diagnosePlayers()
     print(string.format("[Aetheris DIAG] TeamCheck=%s | meu time: %s | meu lado: %s | parte: tronco%s",
         tostring(Config.Team.Enabled), tostring(LocalPlayer.Team and LocalPlayer.Team.Name),
         tostring(teamSide(LocalPlayer)), ""))
+    -- Aimbot (v1.9.24): o que decide se ele trava. Rode com a arma equipada, depois de morrer.
+    local tools = {}
+    local myCharacter = LocalPlayer.Character
+    if myCharacter then
+        for _, child in ipairs(myCharacter:GetChildren()) do
+            if child:IsA("Tool") then
+                tools[#tools + 1] = string.format("%q", child.Name)
+            end
+        end
+    end
+    print(string.format("[Aetheris DIAG] AIMBOT ligado=%s | janela com foco=%s | arma permitida na mão=%s | Tools na mão: %s | personagem: %s",
+        tostring(Config.Aimbot.Enabled), tostring(Aim.WindowFocused), tostring(hasWeaponInHand()),
+        #tools > 0 and table.concat(tools, ", ") or "nenhuma", tostring(myCharacter)))
+    if camera then
+        Aim.refreshWallFilter()
+    end
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
             local character, _, root = getLiveCharacter(player)
             local part = player.Character and findHitboxPart(player.Character)
+            local aimPart = character and (character:FindFirstChild(Config.Aimbot.TargetPart) or root)
+            local wallInfo = "n/a"
+            if camera and aimPart and aimPart:IsA("BasePart") then
+                local origin = camera.CFrame.Position
+                local hit = workspace:Raycast(origin, aimPart.Position - origin, Aim.WallParams)
+                wallInfo = hit and ("BLOQUEADO por " .. hit.Instance:GetFullName()) or "livre"
+                local _, onScreen = camera:WorldToViewportPoint(aimPart.Position)
+                wallInfo = wallInfo .. " | na tela: " .. tostring(onScreen)
+            end
+            print(string.format("[Aetheris DIAG] AIMBOT %s | parede: %s", player.Name, wallInfo))
             local distance = "?"
             if root and camera then
                 distance = tostring(math.floor((root.Position - camera.CFrame.Position).Magnitude + 0.5))
