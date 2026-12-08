@@ -1,7 +1,7 @@
 --[[
-    Aetheris EB do Delta PvP  ·  v1.9.24
+    Aetheris EB do Delta PvP  ·  v1.9.29
     Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
-    · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Config (Booster FPS, Anti AFK, configurações salvas)
+    · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Booster FPS, Anti AFK, resgatar códigos) · Config (configurações salvas)
 
     Sem dependências externas: toda a interface é feita com Instances.
     Menu: tecla configurável na aba Info (padrão RightShift, PC) ou botão flutuante "A".
@@ -23,7 +23,7 @@
             "Fazer em quantidade": faz N repetições e desativa sozinho)
         8. Módulo Player
         9. Descarregamento
-       10. Interface (hub: abas Info, Player, Exercícios, Combate e Config)
+       10. Interface (hub: abas Info, Player, Exercícios, Combate, Extras e Config)
        11. Ligações finais
 
     LIMITE DO LUAU: uma função aceita no máximo 200 variáveis locais ativas. Como o arquivo inteiro é um
@@ -48,6 +48,9 @@
         Config.Exercise.BaseAnswerSeconds e StableSeconds (NÃO CALIBRADOS; ver seção 7g),
         Exercícios "Fazer em quantidade": SUPOSIÇÃO de que 1 repetição = 1 botão respondido pelo script (não medido).
         Exercícios, v1.9.20: Config.Exercise.MinAnswerSeconds (0,16 s) NÃO CALIBRADO; ver o vídeo 20261206_194819.mp4 abaixo.
+        Extras (resgatar códigos), NÃO MEDIDO: qual RemoteEvent/RemoteFunction resgata código, o formato do argumento (assumido:
+        um único string com o código) e a resposta do servidor. Sem caminho informado na aba, o script só usa um remote de
+        ReplicatedStorage cujo nome contenha code/codigo/resgat/redeem/cupom (palpite) e só se for exatamente um.
         Exercícios, MEDIDO nos prints do Explorer: PlayerGui.AtividadesFisicas.Main.Background.Buttons (Polichinelos, Barras, Flexões)
         e as animações Polichinelos, Flexões e FlexõesIdle.
         Exercícios, NÃO MEDIDO: se o botão Q/E/Tap do jogo é um GuiButton com conexões visíveis para getconnections (v1.9.17),
@@ -100,7 +103,7 @@ local HUB_NAME      = "Aetheris EB do Delta PvP"
 local AIM_BIND_NAME = "AetherisEB_Aimbot"
 local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Info (PC)
 
-local VERSION      = "1.9.24"
+local VERSION      = "1.9.29"
 
 -- ═════════════════════════════ 2. CONFIGURAÇÃO E PALETA ═════════════════════════════
 
@@ -1394,15 +1397,15 @@ end
 -- Workspace.Map.Sistemas.LojaDeArmas, e o título da janela é "LOJA DE ARMAS".
 -- NÃO MEDIDO: qual instância abre a janela (ProximityPrompt, ClickDetector ou outro), se o título é um
 -- TextLabel (a confirmação depende disso) e se o executor oferece fireproximityprompt/fireclickdetector.
--- Ordem das tentativas: gatilho que já abriu a loja antes (lembrado na sessão), ProximityPrompt do NPC/sistema,
--- ClickDetector, e por último mostrar à força a janela se ela já existir escondida na PlayerGui.
--- Cada passo é impresso no console como [Aetheris LOJA], com o tempo gasto até a janela aparecer.
--- v1.9.24 (mais rápido): a janela é checada a cada PollSeconds (era 0,15 s) pelo título já encontrado, sem varrer a
--- PlayerGui inteira a cada checagem (a varredura completa só roda a cada RescanSeconds); um gatilho que não abre a
--- janela espera ConfirmSeconds (era 1,5 s). ConfirmSeconds NÃO está calibrado: se o servidor demora mais que isso
--- para abrir a janela, o script passa ao gatilho seguinte antes da hora; aumente o valor se o console mostrar isso.
-local Shop = { Busy = false, StatusLabel = nil, MaxTriggers = 6, ConfirmSeconds = 0.8, PollSeconds = 0.05,
-    RescanSeconds = 0.2, WindowTitle = nil, LastTrigger = nil }
+-- v1.9.29 (abre em menos de 1 s): os gatilhos são achados uma vez (cache; também pré-carregado 3 s depois de executar o
+-- script) e o clique dispara TODOS ao mesmo tempo, sem esperar um por vez. Onda 1 (t=0): fireproximityprompt /
+-- fireclickdetector. Onda 2 (t=SecondWaveSeconds, só se a janela ainda não apareceu): firesignal(Triggered) nos
+-- ProximityPrompts. No fim de OpenSeconds, se a janela já existe escondida na PlayerGui, ela é mostrada à força. O script
+-- gasta no máximo OpenSeconds (0,9 s) esperando; se o JOGO demora mais que isso para abrir a janela por conta própria, o
+-- tempo não é controlável aqui. HoldDuration, distância e linha de visão são alterados só localmente e restaurados.
+-- NÃO MEDIDO no jogo: qual gatilho abre a janela e quanto o jogo leva; o console mostra "aberta em X s".
+local Shop = { Busy = false, StatusLabel = nil, MaxTriggers = 6, OpenSeconds = 0.9, SecondWaveSeconds = 0.35,
+    PollSeconds = 0.05, RescanSeconds = 0.2, WindowTitle = nil, TriggerCache = nil }
 
 local function setShopStatus(text)
     if Shop.StatusLabel and Shop.StatusLabel.Parent then
@@ -1480,7 +1483,50 @@ function Shop.waitShown(seconds)
     return false
 end
 
--- Devolve a lista de gatilhos (ProximityPrompt e ClickDetector) do NPC e do sistema da loja, e quantas raízes existem.
+-- O gatilho é da loja se ele, ou um ancestral dentro do Workspace, tem "loja"/"shop"/"store" no nome, ou se o texto
+-- do ProximityPrompt tem isso. "Armario de armas" NÃO combina (é o armário, não a loja).
+function Shop.matchesShop(object)
+    local node = object
+    while node and node ~= workspace do
+        local name = Shop.normalize(node.Name)
+        if string.find(name, "loja", 1, true) or string.find(name, "shop", 1, true) or string.find(name, "store", 1, true) then
+            return true
+        end
+        node = node.Parent
+    end
+    if object:IsA("ProximityPrompt") then
+        local text = Shop.normalize(object.ActionText .. object.ObjectText)
+        return string.find(text, "loja", 1, true) ~= nil or string.find(text, "shop", 1, true) ~= nil
+            or string.find(text, "store", 1, true) ~= nil
+    end
+    return false
+end
+
+-- Imprime no console o que existe dentro de uma raiz (contagem por classe), para descobrir o que abre a loja.
+function Shop.logRoot(root)
+    local counts, order = {}, {}
+    for _, object in ipairs(root:GetDescendants()) do
+        local class = object.ClassName
+        if not counts[class] then
+            counts[class] = 0
+            order[#order + 1] = class
+        end
+        counts[class] = counts[class] + 1
+    end
+    local parts = {}
+    for index, class in ipairs(order) do
+        if index > 20 then
+            parts[#parts + 1] = "..."
+            break
+        end
+        parts[#parts + 1] = class .. "=" .. counts[class]
+    end
+    Shop.log(string.format("%s (%s): %s", root:GetFullName(), root.ClassName,
+        #parts > 0 and table.concat(parts, ", ") or "sem descendentes"))
+end
+
+-- Devolve a lista de gatilhos (ProximityPrompt e ClickDetector) do NPC e do sistema da loja, quantas raízes existem e
+-- as raízes. Se as raízes não tiverem nenhum gatilho, procura no Workspace inteiro por gatilhos com nome de loja.
 function Shop.findTriggers()
     local map = workspace:FindFirstChild("Map")
     local npcs = map and map:FindFirstChild("Npcs")
@@ -1504,26 +1550,55 @@ function Shop.findTriggers()
             end
         end
     end
-    return prompts, clickers, #roots
+    if #prompts + #clickers == 0 then
+        for _, object in ipairs(workspace:GetDescendants()) do
+            if (object:IsA("ProximityPrompt") or object:IsA("ClickDetector")) and Shop.matchesShop(object) then
+                local list = object:IsA("ProximityPrompt") and prompts or clickers
+                list[#list + 1] = object
+            end
+        end
+        Shop.log(string.format("raízes sem gatilho; busca por nome no Workspace: ProximityPrompt %d, ClickDetector %d",
+            #prompts, #clickers))
+    end
+    return prompts, clickers, #roots, roots
 end
 
--- Aciona um gatilho, espera a janela aparecer e devolve se ela apareceu. As mudanças locais de distância e
--- linha de visão do gatilho são desfeitas no fim.
-function Shop.trigger(object)
-    local savedDistance, savedLineOfSight, savedEnabled = object.MaxActivationDistance, nil, nil
+-- Prepara um gatilho para disparo remoto: distância enorme, sem linha de visão, ativo e sem tempo de segurar.
+-- Devolve a função que desfaz essas mudanças locais.
+function Shop.arm(object)
+    local savedDistance = object.MaxActivationDistance
     object.MaxActivationDistance = 100000
     if object:IsA("ProximityPrompt") then
-        savedLineOfSight, savedEnabled = object.RequiresLineOfSight, object.Enabled
+        local savedLineOfSight, savedEnabled, savedHold = object.RequiresLineOfSight, object.Enabled, object.HoldDuration
         object.RequiresLineOfSight = false
         object.Enabled = true
+        object.HoldDuration = 0
+        return function()
+            object.MaxActivationDistance = savedDistance
+            object.RequiresLineOfSight = savedLineOfSight
+            object.Enabled = savedEnabled
+            object.HoldDuration = savedHold
+        end
     end
-    local ok, err = pcall(function()
+    return function()
+        object.MaxActivationDistance = savedDistance
+    end
+end
+
+-- Dispara um gatilho (sem esperar a janela). useSignal: em ProximityPrompt usa firesignal(Triggered).
+function Shop.fire(object, useSignal)
+    return pcall(function()
         if object:IsA("ProximityPrompt") then
-            if type(fireproximityprompt) == "function" then
+            if useSignal then
+                if type(firesignal) ~= "function" then
+                    error("o executor não oferece firesignal")
+                end
+                firesignal(object.Triggered, LocalPlayer)
+            elseif type(fireproximityprompt) == "function" then
                 fireproximityprompt(object)
             else
                 object:InputHoldBegin()
-                task.wait(object.HoldDuration + 0.1)
+                task.wait(0.05)
                 object:InputHoldEnd()
             end
         elseif type(fireclickdetector) == "function" then
@@ -1532,15 +1607,34 @@ function Shop.trigger(object)
             error("o executor não oferece fireclickdetector")
         end
     end)
-    local shown = ok and Shop.waitShown(Shop.ConfirmSeconds) or false
-    object.MaxActivationDistance = savedDistance
-    if object:IsA("ProximityPrompt") then
-        object.RequiresLineOfSight = savedLineOfSight
-        object.Enabled = savedEnabled
+end
+
+-- Gatilhos da loja (no máximo MaxTriggers, ProximityPrompt primeiro). Reaproveita o cache enquanto todos existirem.
+function Shop.collectTriggers()
+    local cache = Shop.TriggerCache
+    if cache then
+        local alive = true
+        for _, object in ipairs(cache.list) do
+            if not object:IsDescendantOf(game) then
+                alive = false
+                break
+            end
+        end
+        if alive then
+            return cache.list, cache.rootCount, cache.roots
+        end
     end
-    Shop.log(string.format("%s %s -> %s", object.ClassName, object:GetFullName(),
-        ok and (shown and "janela apareceu" or "acionado, janela não detectada") or ("erro: " .. tostring(err))))
-    return shown
+    local prompts, clickers, rootCount, roots = Shop.findTriggers()
+    local list = {}
+    for _, group in ipairs({ prompts, clickers }) do
+        for _, object in ipairs(group) do
+            if #list < Shop.MaxTriggers then
+                list[#list + 1] = object
+            end
+        end
+    end
+    Shop.TriggerCache = #list > 0 and { list = list, rootCount = rootCount, roots = roots } or nil
+    return list, rootCount, roots
 end
 
 -- Último recurso: a janela já existe na PlayerGui, só está escondida. Liga cada ancestral escondido.
@@ -1564,62 +1658,78 @@ function Shop.open()
     Shop.Busy = true
     task.spawn(function()
         local ok, err = pcall(function()
+            local started = os.clock()
             if Shop.cachedShown() or select(2, Shop.findWindow()) then
+                Shop.log("janela já considerada aberta: " .. (Shop.WindowTitle and Shop.WindowTitle:GetFullName() or "?"))
                 setShopStatus("A loja de armas já está aberta.")
                 return
             end
             setShopStatus("Abrindo a loja de armas...")
-            local started = os.clock()
 
-            -- Caminho rápido: o gatilho que abriu a loja da última vez, sem varrer o mapa de novo.
-            local remembered = Shop.LastTrigger
-            if remembered and remembered:IsDescendantOf(game) then
-                if Shop.trigger(remembered) then
-                    Shop.log(string.format("janela aberta em %.2f s (gatilho lembrado)", os.clock() - started))
-                    setShopStatus("Loja de armas aberta. Compre ou equipe na janela do jogo.")
-                    return
+            local list, rootCount, roots = Shop.collectTriggers()
+            local restores, armed = {}, {}
+            local function fireAll(useSignal)
+                for _, object in ipairs(list) do
+                    if not armed[object] then
+                        armed[object] = true
+                        restores[#restores + 1] = Shop.arm(object)
+                    end
+                    task.spawn(function()
+                        local okFire, fireErr = Shop.fire(object, useSignal)
+                        if not okFire then
+                            Shop.log(string.format("%s %s: erro ao disparar: %s", object.ClassName, object:GetFullName(), tostring(fireErr)))
+                        end
+                    end)
                 end
             end
-            Shop.LastTrigger = nil
 
-            local prompts, clickers, rootCount = Shop.findTriggers()
-            Shop.log(string.format("raízes encontradas: %d/2 | ProximityPrompt: %d | ClickDetector: %d | fireproximityprompt: %s | fireclickdetector: %s",
-                rootCount, #prompts, #clickers, tostring(type(fireproximityprompt) == "function"),
-                tostring(type(fireclickdetector) == "function")))
-
-            local attempts = 0
-            for _, list in ipairs({ prompts, clickers }) do
-                for _, object in ipairs(list) do
-                    if attempts >= Shop.MaxTriggers then
-                        break
-                    end
-                    if object ~= remembered then
-                        attempts = attempts + 1
-                        if Shop.trigger(object) then
-                            Shop.LastTrigger = object
-                            Shop.log(string.format("janela aberta em %.2f s", os.clock() - started))
-                            setShopStatus("Loja de armas aberta. Compre ou equipe na janela do jogo.")
-                            return
-                        end
-                    end
+            local shown, wave = false, 0
+            if #list > 0 then
+                fireAll(false)
+                wave = 1
+                shown = Shop.waitShown(math.max(0, started + Shop.SecondWaveSeconds - os.clock()))
+                if not shown then
+                    fireAll(true)
+                    wave = 2
+                    shown = Shop.waitShown(math.max(0, started + Shop.OpenSeconds - os.clock()))
                 end
+            end
+            for _, restore in ipairs(restores) do
+                pcall(restore)
+            end
+
+            local elapsed = os.clock() - started
+            if shown then
+                setShopStatus(string.format("Loja de armas aberta em %.2f s. Compre ou equipe na janela do jogo.", elapsed))
+                Shop.log(string.format("janela aberta em %.2f s (onda %d, %d gatilho(s) disparados juntos)", elapsed, wave, #list))
+                return
             end
 
             local window = Shop.findWindow()
             if window then
                 Shop.forceShow(window)
-                Shop.log("janela mostrada à força: " .. window:GetFullName())
-                setShopStatus(attempts > 0 and "Nenhum gatilho abriu a loja; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade)."
+                Shop.log(string.format("janela mostrada à força em %.2f s: %s", os.clock() - started, window:GetFullName()))
+                setShopStatus(#list > 0 and "Nenhum gatilho abriu a loja a tempo; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade)."
                     or "Sem gatilho no mapa; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade).")
                 return
             end
 
-            if rootCount == 0 then
+            for _, root in ipairs(roots) do
+                Shop.logRoot(root)
+            end
+            for _, object in ipairs(list) do
+                Shop.log(object.ClassName .. " " .. object:GetFullName() .. (object:IsA("ProximityPrompt")
+                    and string.format(": ActionText=%q ObjectText=%q", object.ActionText, object.ObjectText) or ""))
+            end
+            Shop.log(string.format("sem janela após %.2f s | raízes: %d/2 | gatilhos: %d | fireproximityprompt: %s | fireclickdetector: %s | firesignal: %s",
+                elapsed, rootCount, #list, tostring(type(fireproximityprompt) == "function"),
+                tostring(type(fireclickdetector) == "function"), tostring(type(firesignal) == "function")))
+            if rootCount == 0 and #list == 0 then
                 setShopStatus("NPC_LojaDeArmas e LojaDeArmas não estão carregados no cliente. Vá até a loja e tente de novo.")
-            elseif attempts == 0 then
+            elseif #list == 0 then
                 setShopStatus("Achei o NPC/sistema da loja, mas sem ProximityPrompt nem ClickDetector. Veja o console [Aetheris LOJA].")
             else
-                setShopStatus("Acionei " .. attempts .. " gatilho(s), mas não detectei a janela da loja. Veja o console [Aetheris LOJA].")
+                setShopStatus("Acionei " .. #list .. " gatilho(s), mas não detectei a janela da loja. Veja o console [Aetheris LOJA].")
             end
         end)
         if not ok then
@@ -1629,6 +1739,15 @@ function Shop.open()
         Shop.Busy = false
     end)
 end
+
+-- Pré-carrega gatilhos e título da janela para o primeiro clique não gastar tempo procurando.
+task.spawn(function()
+    task.wait(3)
+    pcall(function()
+        Shop.collectTriggers()
+        Shop.findWindow()
+    end)
+end)
 
 -- ═══════════════════════════ 7e. BOOSTER FPS E ANTI AFK ═══════════════════════════
 -- Booster FPS: reduz o custo de renderização no cliente (materiais lisos, sem texturas/decals, sem partículas,
@@ -4055,7 +4174,6 @@ addSlider(combatPage, "Tamanho da hitbox", 2, 15, 1, Config.Hitbox.Size, studsFo
     function(v) Config.Hitbox.Size = v end, function() return Config.Hitbox.Size end)
 addSlider(combatPage, "Transparência", 0, 1, 0.05, Config.Hitbox.Transparency, percentFormat,
     function(v) Config.Hitbox.Transparency = v end, function() return Config.Hitbox.Transparency end)
-addButton(combatPage, "Diagnóstico da hitbox (console)", Theme.ElementHi, diagnosePlayers)
 
 addSection(combatPage, "Armas")
 addToggle(combatPage, "Sem recoil", Config.Weapon.NoRecoil, function(v) Config.Weapon.NoRecoil = v end, function() return Config.Weapon.NoRecoil end)
@@ -4064,11 +4182,210 @@ addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) C
 addToggle(combatPage, "Recarga rápida", Config.Weapon.FastReload, function(v) Config.Weapon.FastReload = v end, function() return Config.Weapon.FastReload end)
 addSlider(combatPage, "Fator da recarga rápida", 2, 10, 1, Config.Weapon.FastReloadFactor, multiplierFormat,
     function(v) Config.Weapon.FastReloadFactor = v end, function() return Config.Weapon.FastReloadFactor end)
-addButton(combatPage, "Reescanear armas", Theme.ElementHi, function() resetWeaponScan() end)
 
 addSection(combatPage, "Loja de armas")
 addButton(combatPage, "Comprar/equipar arma", Theme.ElementHi, function() Shop.open() end)
 Shop.StatusLabel = addNote(combatPage, "")
+
+-- Aba: Extras -----------------------------------------------------------------------------------------
+-- Resgatar códigos: manda cada código ao remote de resgate do jogo, um por vez. INFORMADO pelo usuário: a lista de códigos.
+-- NÃO MEDIDO: qual remote resgata código, o argumento (assumido: um string) e a resposta; o jogo não confirma ao script,
+-- então "enviado" não prova "resgatado". Sem caminho informado, só usa um remote de ReplicatedStorage cujo nome combine
+-- com CODE_REMOTE_KEYWORDS (palpite) e somente se for exatamente um; com 0 ou 2+ candidatos não envia nada.
+
+do
+local extrasPage = createTab("Extras")
+local extrasStatus = nil
+local redeeming = false
+local remotePath = ""
+
+local CODES = { "6767", "IMPERIODELTANO", "JUSTIÇAPELOSCIVIS", "RIP_MAFIA", "AMO_RECRUTAS" }
+local CODE_REMOTE_KEYWORDS = { "code", "codigo", "resgat", "redeem", "cupom" }
+local CODE_DELAY_SECONDS = 0.6      -- NÃO CALIBRADO: pausa entre códigos
+local CODE_REPLY_TIMEOUT = 3        -- segundos esperando um InvokeServer responder
+
+local function setExtrasStatus(text)
+    if extrasStatus and extrasStatus.Parent then
+        extrasStatus.Text = text
+    end
+end
+
+local function codeLog(text)
+    print("[Aetheris CODIGOS] " .. text)
+end
+
+local function isRemote(object)
+    return object:IsA("RemoteEvent") or object:IsA("RemoteFunction")
+end
+
+-- "ReplicatedStorage.Remotes.Codigo" -> instância (ou nil). O primeiro nome pode ser um serviço.
+local function resolveRemote(path)
+    local node = game
+    for segment in string.gmatch(path, "[^%.]+") do
+        local name = string.match(segment, "^%s*(.-)%s*$")
+        if not (name == "game" and node == game) then
+            local child = node:FindFirstChild(name)
+            if not child and node == game then
+                local okService, service = pcall(game.GetService, game, name)
+                child = okService and service or nil
+            end
+            if not child then
+                return nil
+            end
+            node = child
+        end
+    end
+    if node ~= game and isRemote(node) then
+        return node
+    end
+    return nil
+end
+
+local function findCodeRemotes()
+    local found = {}
+    for _, object in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+        if isRemote(object) then
+            local name = string.lower(object.Name)
+            for _, keyword in ipairs(CODE_REMOTE_KEYWORDS) do
+                if string.find(name, keyword, 1, true) then
+                    found[#found + 1] = object
+                    break
+                end
+            end
+        end
+    end
+    return found
+end
+
+-- Envia um código. Devolve (terminou, ok, resposta).
+local function sendCode(remote, code)
+    local finished, ok, result = false, false, nil
+    task.spawn(function()
+        ok, result = pcall(function()
+            if remote:IsA("RemoteFunction") then
+                return remote:InvokeServer(code)
+            end
+            remote:FireServer(code)
+            return nil
+        end)
+        finished = true
+    end)
+    local deadline = os.clock() + CODE_REPLY_TIMEOUT
+    while not finished and os.clock() < deadline do
+        task.wait(0.05)
+    end
+    return finished, ok, result
+end
+
+local function redeemAll()
+    if redeeming then
+        return
+    end
+    redeeming = true
+    task.spawn(function()
+        local okRun, err = pcall(function()
+            local remote = nil
+            local typed = string.match(remotePath, "^%s*(.-)%s*$")
+            if typed ~= "" then
+                remote = resolveRemote(typed)
+                if not remote then
+                    setExtrasStatus("Remote não encontrado em \"" .. typed .. "\". Confira o caminho (use \"Listar remotes\").")
+                    return
+                end
+            else
+                local candidates = findCodeRemotes()
+                if #candidates == 0 then
+                    setExtrasStatus("Nenhum remote com nome de código em ReplicatedStorage. Use \"Listar remotes\" e informe o caminho acima.")
+                    return
+                elseif #candidates > 1 then
+                    for _, candidate in ipairs(candidates) do
+                        codeLog("candidato: " .. candidate.ClassName .. " " .. candidate:GetFullName())
+                    end
+                    setExtrasStatus("Achei " .. #candidates .. " remotes possíveis (veja o console [Aetheris CODIGOS]). Informe o caminho do certo acima.")
+                    return
+                end
+                remote = candidates[1]
+            end
+
+            codeLog("usando " .. remote.ClassName .. " " .. remote:GetFullName())
+            local sent, failed = 0, 0
+            for index, code in ipairs(CODES) do
+                if Unloaded then
+                    return
+                end
+                setExtrasStatus(string.format("Enviando %d/%d: %s", index, #CODES, code))
+                local finished, ok, result = sendCode(remote, code)
+                if finished and ok then
+                    sent = sent + 1
+                else
+                    failed = failed + 1
+                end
+                codeLog(string.format("%s -> %s", code, not finished and "sem resposta em " .. CODE_REPLY_TIMEOUT .. " s"
+                    or (ok and ("enviado, resposta: " .. tostring(result)) or ("erro: " .. tostring(result)))))
+                task.wait(CODE_DELAY_SECONDS)
+            end
+            setExtrasStatus(string.format("%d código(s) enviado(s), %d com erro ou sem resposta. O jogo não confirma ao script: veja o console [Aetheris CODIGOS] e o jogo.", sent, failed))
+        end)
+        if not okRun then
+            setExtrasStatus("Erro: " .. tostring(err))
+            codeLog("erro: " .. tostring(err))
+        end
+        redeeming = false
+    end)
+end
+
+local function listRemotes()
+    local count = 0
+    for _, object in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+        if isRemote(object) then
+            count = count + 1
+            if count <= 300 then
+                codeLog(object.ClassName .. " " .. object:GetFullName())
+            end
+        end
+    end
+    codeLog(count .. " remote(s) em ReplicatedStorage" .. (count > 300 and " (listei 300)" or ""))
+    setExtrasStatus(count .. " remote(s) listado(s) no console [Aetheris CODIGOS].")
+end
+
+addSection(extrasPage, "Desempenho")
+addToggle(extrasPage, "Booster FPS", Config.Misc.BoosterFps, function(v)
+    Config.Misc.BoosterFps = v
+    setBooster(v)
+end, function() return Config.Misc.BoosterFps end)
+addNote(extrasPage, "Booster FPS: materiais lisos, sem texturas/decals, partículas, pós-efeitos e sombras; água simplificada e qualidade gráfica mínima. Ao desligar, tudo volta ao que era.")
+
+addSection(extrasPage, "Sessão")
+addToggle(extrasPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
+    Config.Misc.AntiAfk = v
+    if not setAntiAfk(v) and v then
+        Config.Misc.AntiAfk = false
+        refreshUi()
+        setExtrasStatus("Anti AFK indisponível: o serviço VirtualUser não respondeu.")
+    end
+end, function() return Config.Misc.AntiAfk end)
+
+addSection(extrasPage, "Códigos")
+addButton(extrasPage, "Resgatar códigos", Theme.ElementHi, redeemAll)
+addNote(extrasPage, "Códigos: " .. table.concat(CODES, ", ") .. ".")
+
+local pathRow = makeRow(extrasPage, 40)
+local pathBox = new("TextBox", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -20, 0, 26),
+    BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Font = FontMedium, TextSize = 13,
+    TextColor3 = Theme.Text, PlaceholderText = "Caminho do remote (opcional)", PlaceholderColor3 = Theme.SubText,
+    Text = "", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, Parent = pathRow,
+})
+addCorner(pathBox, 6)
+new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = pathBox })
+pathBox:GetPropertyChangedSignal("Text"):Connect(function()
+    remotePath = pathBox.Text
+end)
+
+addButton(extrasPage, "Listar remotes (console)", Theme.ElementHi, listRemotes)
+extrasStatus = addNote(extrasPage, "Cada código é enviado ao remote de resgate do jogo, um por vez. Ainda não medi qual é esse remote: se o botão não achar sozinho, use \"Listar remotes\" e cole o caminho acima (ex.: ReplicatedStorage.Remotes.Codigo).")
+
+end
 
 -- Aba: Config ------------------------------------------------------------------------------------------
 
@@ -4081,23 +4398,6 @@ local function setConfigStatus(text)
         configStatus.Text = text
     end
 end
-
-addSection(configPage, "Desempenho")
-addToggle(configPage, "Booster FPS", Config.Misc.BoosterFps, function(v)
-    Config.Misc.BoosterFps = v
-    setBooster(v)
-end, function() return Config.Misc.BoosterFps end)
-addNote(configPage, "Booster FPS: materiais lisos, sem texturas/decals, partículas, pós-efeitos e sombras; água simplificada e qualidade gráfica mínima. Ao desligar, tudo volta ao que era.")
-
-addSection(configPage, "Sessão")
-addToggle(configPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
-    Config.Misc.AntiAfk = v
-    if not setAntiAfk(v) and v then
-        Config.Misc.AntiAfk = false
-        refreshUi()
-        setConfigStatus("Anti AFK indisponível: o serviço VirtualUser não respondeu.")
-    end
-end, function() return Config.Misc.AntiAfk end)
 
 addSection(configPage, "Configurações salvas")
 local nameRow = makeRow(configPage, 40)
