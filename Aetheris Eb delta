@@ -1,7 +1,7 @@
 --[[
     Aetheris Community / EB do Delta  ·  1.0 (Beta)
     Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
-    · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Booster FPS, Anti AFK, Passe livre, Auto sair da algema, resgatar códigos) · Config (configurações salvas)
+    · Home (Booster FPS, Anti AFK) · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Passe livre, Auto sair da algema, resgatar códigos) · Config (configurações salvas)
 
     Sem dependências externas: toda a interface é feita com Instances.
     Menu: tecla configurável na aba Home (padrão RightShift, PC) ou botão flutuante "A".
@@ -13,12 +13,12 @@
         4. Utilidades de jogo (inclui TeamCheck)
         5. Módulo ESP
         6. Módulo Aimbot (só trava com uma das 14 armas permitidas na mão e sem parede entre você e o alvo;
-            v1.9.30: Máfia e Cidadão também se miram, mas só com o alvo armado)
+            v1.9.45: Máfia mira em Cidadão mesmo desarmado; Cidadão só mira em Máfia armada)
         6b. Módulo Triggerbot
         7. Módulo Hitbox (peça local sempre no tronco; "Área" Corpo/Cabeça: raycasts do jogo que acertam a peça
             são devolvidos com a parte real escolhida, via hook de __namecall; ver Hitbox.ensureHook)
         7b. Módulo Armas (sem recoil, munição infinita, auto recarregar, recarga rápida)
-        7c. Módulo Loja (abre a loja de armas do jogo)
+        7c. Módulo Loja (comprar, equipar e desequipar armas pelo serviço de loja do jogo)
         7e. Booster FPS e Anti AFK
         7f. Configurações salvas (arquivos do executor)
         7g. Módulo Exercícios (clica no botão do exercício no menu do jogo e responde aos botões Q/E/Tap sem pular nenhum;
@@ -43,9 +43,9 @@
         "Army"   = [EB], [OF], [BAC], [BPE], [BFE], [CIE], [BIP], [CAAT], [CIGS], [REC MEC], [CYBER], [CM].
         Desligado: mira em todos. Ligado: se você é Civil, só mira no Army; se você é Army, só mira em Civil
         ([CI] e [MF]). Time seu ou do alvo fora das duas listas: ver isValidTarget (seção 4).
-        v1.9.30, SÓ no aimbot (triggerbot e hitbox seguem a regra acima): com o TeamCheck ligado, [MF] Máfia também mira em
-        [CI] Cidadão e [CI] Cidadão também mira em [MF] Máfia, mas somente enquanto o alvo tiver na mão uma das armas
-        permitidas (Aim.isTargetAllowed, seção 6). Se o seu time ou o do alvo não for reconhecido como Máfia/Cidadão, vale a regra acima.
+        v1.9.45, SÓ no aimbot (o triggerbot segue a regra acima): com o TeamCheck ligado, [MF] Máfia também mira em
+        [CI] Cidadão, armado ou não (v1.9.46: a hitbox da Máfia também); [CI] Cidadão nunca mira em Cidadão e mira em [MF] Máfia somente enquanto o alvo tiver
+        na mão uma das armas permitidas (Aim.isTargetAllowed, seção 6). Time não reconhecido: vale a regra acima.
 
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
         Passe livre (v1.9.43): a porta é Workspace.Map.Doors.PortaVIP (MEDIDO no print do Dex em 08/12/2026: nome com "IP" maiúsculo, ícone de Model).
@@ -66,7 +66,7 @@
         Remote Algemar (ReplicatedStorage.Remotes.Events.Prison.Algemar, MEDIDO no Explorer): o script só escuta OnClientEvent e imprime os argumentos no console
         ([Aetheris ALGEMA]); NÃO MEDIDO se o servidor dispara esse evento para você nem com quais argumentos.
         Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
-        Shop.open (seção 7c): qual instância abre a loja e o título "LOJA DE ARMAS" como TextLabel (NÃO MEDIDOS),
+        Loja (seção 7c): ItemShopService e o módulo Items vêm do script que você enviou; não testados neste hub.
         detecção do shift lock (MouseBehavior == LockCenter) usada pelo triggerbot,
         funções de arquivo do executor (writefile/readfile/isfile/isfolder/makefolder/listfiles/delfile),
         TeamCheck, v1.9.21: as tags [mf]/"máfia"/"mafia" (Team.Name do time da Máfia) NÃO foram medidas; confirme com
@@ -148,6 +148,8 @@ local Config = {
         Name        = false,
         Distance    = false,
         Team        = false,                   -- v1.9.32: nome do time do jogador (Team.Name) abaixo da caixa
+        Rank        = false,                   -- v1.9.47: patente do jogador abaixo da caixa
+        RankGroupId = 0,                       -- ID do grupo do jogo no Roblox; 0 = não definido (não consulta o cargo no grupo)
         MaxDistance = 1000,                    -- studs
         -- Caixa 2D projetada na tela, medida em studs a partir do HumanoidRootPart.
         -- Estimativas para avatares R6/R15 padrão; não foram medidas em jogo.
@@ -189,8 +191,9 @@ local Config = {
         NoRecoil     = false,
         InfiniteAmmo = false,
         AutoReload   = false,
+        ReloadAt     = 1,                      -- 1 a 50: recarrega quando restar este número de balas (ou menos) no pente
         FastReload       = false,
-        FastReloadFactor = 4,                  -- divide o tempo de recarga / multiplica a velocidade da animação
+        FastReloadFactor = 2,                  -- fixo (2x o normal): divide o tempo de recarga / multiplica a velocidade da animação
         AmmoValue    = 999999,
         -- Varredura das armas (Tools na mochila/personagem): valores numéricos, atributos e
         -- tabelas de ModuleScripts cujo nome contém algum padrão abaixo. NÃO MEDIDO neste jogo:
@@ -199,7 +202,7 @@ local Config = {
         RecoilPatterns  = { "recoil" },
         AmmoPatterns    = { "ammo", "clip", "magazine" },
         AmmoExclude     = { "pershot", "perclick", "cost", "type", "name", "damage" },
-        ReservePatterns = { "reserve", "total", "stored", "spare", "max" },
+        ReservePatterns = { "reserve", "total", "stored", "spare", "max", "size", "capacity" },   -- não contam como pente atual
         -- NÃO MEDIDO: nomes de valores de tempo de recarga e de animações de recarga neste jogo.
         ReloadTimePatterns = { "reloadtime", "reload_time", "reloadduration", "reloaddelay", "reloadcooldown" },
         ReloadAnimPatterns = { "reload", "recarreg" },
@@ -497,6 +500,143 @@ local EspLayer = new("Frame", {
     BackgroundTransparency = 1, BorderSizePixel = 0, Parent = OverlayGui,
 })
 
+-- ESP Patente (v1.9.47). NÃO MEDIDO: onde este jogo guarda a patente. Procura, nesta ordem: atributos, leaderstats,
+-- textos acima da cabeça (BillboardGui no personagem e DisplayName), cargo no grupo (só com RankGroupId) e Team.Name.
+-- A tag precisa estar entre colchetes ou o texto ser o nome completo; sigla solta só vale em campo "patente/rank/cargo".
+local Rank = {
+    List = {
+        { "ADM", "Administrador" }, { "MOD", "Moderador" }, { "SUP", "Supervisor Administrativo" },
+        { "SCR", "Sub Criador" }, { "MAR", "Marechal" }, { "V PRES", "Vice Presidente" }, { "CMT", "Comandante" },
+        { "SCMT", "Subcomandante" }, { "ER", "Elite Real" }, { "ES", "Elite Secreta" }, { "EM", "Elite Militar" },
+        { "GEN EX", "General de Exército" }, { "GEN DV", "General de Divisão" }, { "GEN BDA", "General de Brigada" },
+        { "CEL", "Coronel" }, { "TENCEL", "Tenente Coronel" }, { "MAJ", "Major" }, { "CAP", "Capitão" },
+        { "1° TEN", "Primeiro Tenente" }, { "2° TEN", "Segundo Tenente" }, { "ASP", "Aspirante a Oficial" },
+        { "CT", "Cadete" }, { "ST", "Subtenente" }, { "1° SGT", "Primeiro Sargento" }, { "2° SGT", "Segundo Sargento" },
+        { "3° SGT", "Terceiro Sargento" }, { "CB", "Cabo" }, { "SLD", "Soldado" }, { "REC", "Recruta" },
+        { "CI", "Cidadão" },
+    },
+    ByTag = {}, ByName = {},
+    Cache = setmetatable({}, { __mode = "k" }),
+    Roles = setmetatable({}, { __mode = "k" }),
+}
+
+-- Ignora maiúsculas, espaços, pontos e "°"/"º" ("1º Sgt" = "1° SGT").
+function Rank.key(text)
+    return (string.lower(text):gsub("°", ""):gsub("º", ""):gsub("[%s%.%-_]", ""))
+end
+
+for _, item in ipairs(Rank.List) do
+    local label = "[" .. item[1] .. "] " .. item[2]
+    Rank.ByTag[Rank.key(item[1])] = label
+    Rank.ByName[Rank.key(item[2])] = label
+end
+
+function Rank.fromText(text, allowBareTag)
+    if type(text) ~= "string" or text == "" then
+        return nil
+    end
+    local plain = text:gsub("<[^>]->", "")
+    for tag in plain:gmatch("%[(.-)%]") do
+        local label = Rank.ByTag[Rank.key(tag)]
+        if label then
+            return label
+        end
+    end
+    local key = Rank.key(plain)
+    return Rank.ByName[key] or (allowBareTag and Rank.ByTag[key]) or nil
+end
+
+-- Junta os textos candidatos do jogador: { origem, texto, é campo de patente }.
+function Rank.candidates(player)
+    local found = {}
+    local function add(source, name, value)
+        if type(value) == "string" and value ~= "" then
+            local lowered = string.lower(name)
+            local isRankField = lowered:find("patente", 1, true) or lowered:find("rank", 1, true)
+                or lowered:find("cargo", 1, true)
+            found[#found + 1] = { source .. " " .. name, value, isRankField ~= nil }
+        end
+    end
+    local character = player.Character
+    for name, value in pairs(player:GetAttributes()) do
+        add("atributo", name, value)
+    end
+    if character then
+        for name, value in pairs(character:GetAttributes()) do
+            add("atributo", name, value)
+        end
+    end
+    local stats = player:FindFirstChild("leaderstats")
+    if stats then
+        for _, child in ipairs(stats:GetChildren()) do
+            if child:IsA("StringValue") then
+                add("leaderstats", child.Name, child.Value)
+            end
+        end
+    end
+    if character then
+        for _, object in ipairs(character:GetDescendants()) do
+            if (object:IsA("TextLabel") or object:IsA("TextButton"))
+                and object:FindFirstAncestorWhichIsA("BillboardGui") then
+                add("acima da cabeça", object.Name, object.Text)
+            end
+        end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            add("humanoid", "DisplayName", humanoid.DisplayName)
+        end
+    end
+    local groupId = Config.Esp.RankGroupId
+    if groupId > 0 then
+        local role = Rank.Roles[player]
+        if role == nil then
+            Rank.Roles[player] = false   -- consulta em andamento (GetRoleInGroup espera a rede)
+            task.spawn(function()
+                local ok, result = pcall(function() return player:GetRoleInGroup(groupId) end)
+                Rank.Roles[player] = ok and result or nil
+            end)
+        elseif role then
+            add("grupo", "cargo", role)
+        end
+    end
+    if player.Team then
+        add("time", "Team.Name", player.Team.Name)
+    end
+    return found
+end
+
+-- Patente do jogador (ou nil), relida no máximo 1 vez por segundo.
+function Rank.get(player)
+    local now = os.clock()
+    local entry = Rank.Cache[player]
+    if entry and now - entry.at < 1 then
+        return entry.label
+    end
+    entry = entry or { misses = 0 }
+    Rank.Cache[player] = entry
+    entry.at, entry.label = now, nil
+    local candidates = Rank.candidates(player)
+    for _, candidate in ipairs(candidates) do
+        local label = Rank.fromText(candidate[2], candidate[3])
+        if label then
+            entry.label = label
+            break
+        end
+    end
+    if not entry.label then
+        entry.misses = entry.misses + 1
+        if entry.misses == 5 then
+            local seen = {}
+            for _, candidate in ipairs(candidates) do
+                seen[#seen + 1] = candidate[1] .. "=" .. candidate[2]
+            end
+            print(string.format("[Aetheris PATENTE] não reconheci a patente de %s. Textos vistos: %s",
+                player.Name, #seen > 0 and table.concat(seen, " | ") or "nenhum"))
+        end
+    end
+    return entry.label
+end
+
 local function createEspEntry()
     local holder = new("Frame", {
         Name = "AetherisESP", Size = UDim2.fromScale(1, 1),
@@ -558,6 +698,12 @@ local function createEspEntry()
         TextColor3 = Palette.Esp, TextStrokeTransparency = 0.3, Text = "", ZIndex = 3, Parent = holder,
     })
 
+    local rankText = new("TextLabel", {
+        Name = "RankText", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(220, 14),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextColor3 = Palette.Esp, TextStrokeTransparency = 0.3, Text = "", ZIndex = 3, Parent = holder,
+    })
+
     -- Linha (tracer): um Frame girado entre a base da tela e os pés do jogador.
     local tracer = new("Frame", {
         Name = "Tracer", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
@@ -578,7 +724,7 @@ local function createEspEntry()
     })
 
     return {
-        holder = holder, nameText = nameText, distText = distText, teamText = teamText, boxShadow = boxShadow, box = box,
+        holder = holder, nameText = nameText, distText = distText, teamText = teamText, rankText = rankText, boxShadow = boxShadow, box = box,
         boxStroke = boxStroke, healthBack = healthBack, healthFill = healthFill, healthText = healthText,
         tracer = tracer, skeleton = skeleton, highlight = highlight, character = nil,
     }
@@ -671,6 +817,15 @@ local function updateEspEntry(player, entry, camera)
         entry.teamText.Position = UDim2.fromOffset(math.floor(centerX + 0.5), teamY)
         entry.teamText.TextColor3 = Palette.Esp
         entry.teamText.Text = teamName
+    end
+
+    -- ESP Patente (v1.9.47): abaixo da distância e do time, quando ligados.
+    entry.rankText.Visible = Config.Esp.Rank
+    if Config.Esp.Rank then
+        local rankY = boxTop + boxHeight + 2 + (Config.Esp.Distance and 13 or 0) + (showTeam and 13 or 0)
+        entry.rankText.Position = UDim2.fromOffset(math.floor(centerX + 0.5), rankY)
+        entry.rankText.TextColor3 = Palette.Esp
+        entry.rankText.Text = Rank.get(player) or "Patente: ?"
     end
 
     -- ESP Vida
@@ -792,7 +947,7 @@ end
 -- NÃO MEDIDO: o Name real de cada Tool no jogo. Se alguma arma não ativar o aimbot, rode
 -- print(game.Players.LocalPlayer.Character:FindFirstChildOfClass("Tool").Name) com ela equipada e ajuste a lista.
 -- v1.9.30: "DEAGLE DOURADA" é o nome que você informou; o Name real da Tool NÃO foi medido (pode ser outro, ex.: em inglês).
--- Desde a v1.9.30 esta mesma lista também decide se um alvo Máfia/Cidadão está "armado" (Aim.characterHoldsWeapon).
+-- Esta mesma lista também decide se um alvo Máfia está "armado" para quem é Cidadão (Aim.characterHoldsWeapon).
 Aim.WeaponNames = {
     "AK-47", "FAL", "FAMAS", "G36C", "HK416", "M16", "M4A1", "MP40", "MP5", "P90", "REMINGTON 870", "SKS", "SAIGA-12",
     "DEAGLE DOURADA",
@@ -848,8 +1003,9 @@ function Aim.civilFaction(player)
     return faction
 end
 
--- Alvo permitido ao aimbot: a regra do TeamCheck (isValidTarget) mais, com o TeamCheck ligado, a facção civil oposta
--- (Máfia mira em Cidadão, Cidadão mira em Máfia) somente enquanto o alvo tem uma arma permitida na mão.
+-- Alvo permitido ao aimbot: a regra do TeamCheck (isValidTarget) mais, com o TeamCheck ligado (v1.9.45):
+--   Máfia mira em Cidadão, com ou sem arma na mão dele. Cidadão nunca mira em Cidadão.
+--   Cidadão mira em Máfia somente enquanto o alvo tem uma arma permitida na mão.
 -- Facção sua ou do alvo não reconhecida: nada muda em relação à regra do TeamCheck.
 function Aim.isTargetAllowed(player)
     if isValidTarget(player, Config.Team.Enabled) then
@@ -860,7 +1016,10 @@ function Aim.isTargetAllowed(player)
     end
     local mine = Aim.civilFaction(LocalPlayer)
     local theirs = Aim.civilFaction(player)
-    if mine and theirs and mine ~= theirs then
+    if mine == "Mafia" and theirs == "Citizen" then
+        return true
+    end
+    if mine == "Citizen" and theirs == "Mafia" then
         return Aim.characterHoldsWeapon(player.Character)
     end
     return false
@@ -1290,7 +1449,9 @@ end
 
 local function stepHitboxFor(player)
     local wanted = nil
-    if Config.Hitbox.Enabled and isValidTarget(player, Config.Team.Enabled) then
+    -- v1.9.46: com o TeamCheck ligado, a hitbox da Máfia também vale no Cidadão (armado ou não).
+    if Config.Hitbox.Enabled and (isValidTarget(player, Config.Team.Enabled) or (Config.Team.Enabled
+        and Aim.civilFaction(LocalPlayer) == "Mafia" and Aim.civilFaction(player) == "Citizen")) then
         local character = getLiveCharacter(player)
         if character then
             local part = findHitboxPart(character)
@@ -1534,6 +1695,18 @@ local function ensureSlots(tool)
             end
         end)
         Weapons.Slots[tool] = slots
+        -- Diagnóstico: mostra se a arma expõe o pente e o tempo de recarga (sem eles, as duas funções não têm em que agir).
+        local magazines, reloadTimes = {}, {}
+        for _, slot in ipairs(slots) do
+            if slot.isMagazine then
+                magazines[#magazines + 1] = slot.name .. "=" .. tostring(slot.original)
+            elseif slot.tag == "reloadtime" then
+                reloadTimes[#reloadTimes + 1] = slot.name .. "=" .. tostring(slot.original)
+            end
+        end
+        print(string.format("[Aetheris ARMA] %s | pente: %s | tempo de recarga: %s", tool.Name,
+            #magazines > 0 and table.concat(magazines, ", ") or "NÃO ACHADO",
+            #reloadTimes > 0 and table.concat(reloadTimes, ", ") or "NÃO ACHADO"))
     end)
     return nil
 end
@@ -1630,7 +1803,31 @@ local function pressReloadKey()
     end)
 end
 
--- Recarrega quando o valor do pente (slot de munição que não é reserva/máximo) chega a 0.
+-- Decide se aperta R para este slot de pente (v1.9.45). Com o limite alto (ex.: 50 num pente de 30), "valor <= limite"
+-- é verdade até com o pente cheio, então:
+--   · se o valor subiu, houve recarga: o novo valor é guardado como pente cheio e não recarrega nele;
+--   · antes de conhecer o pente cheio, o mesmo valor (acima de 0) recebe no máximo 2 tentativas, 3 s entre elas.
+-- Com 0 balas continua tentando a cada ReloadCooldown.
+local function shouldReload(slot, value, threshold, now)
+    if value ~= slot.lastValue then
+        if slot.lastValue and value > slot.lastValue then
+            slot.fullValue = value
+        end
+        slot.lastValue, slot.attempts, slot.triedAt = value, 0, nil
+    end
+    if value <= 0 then
+        return true
+    end
+    if value > threshold or (slot.fullValue and value >= slot.fullValue) then
+        return false
+    end
+    if slot.attempts >= 2 or (slot.triedAt and now - slot.triedAt < 3) then
+        return false
+    end
+    return true
+end
+
+-- Recarrega quando o pente (slot de munição que não é reserva/máximo) chega ao número escolhido na barra.
 function stepAutoReload()
     if not Config.Weapon.AutoReload or not Aim.WindowFocused then
         return
@@ -1645,13 +1842,13 @@ function stepAutoReload()
         return
     end
     local now = os.clock()
-    if now - Weapons.LastReload < Config.Weapon.ReloadCooldown then
-        return
-    end
+    local ready = now - Weapons.LastReload >= Config.Weapon.ReloadCooldown
     for _, slot in ipairs(slots) do
         if slot.isMagazine then
             local ok, value = pcall(slot.get)
-            if ok and type(value) == "number" and value <= 0 then
+            -- shouldReload roda mesmo durante o cooldown para não perder a subida do valor.
+            if ok and type(value) == "number" and shouldReload(slot, value, Config.Weapon.ReloadAt, now) and ready then
+                slot.attempts, slot.triedAt = slot.attempts + 1, now
                 Weapons.LastReload = now
                 pressReloadKey()
                 return
@@ -1679,363 +1876,364 @@ function stepFastReloadAnim()
 end
 end
 
--- ═════════════════════════════ 7c. MÓDULO LOJA (ABRIR A LOJA DE ARMAS DO JOGO) ═════════════════════════════
--- O botão "Comprar/equipar arma" (aba Combate) abre a janela "LOJA DE ARMAS" do próprio jogo; comprar e equipar
--- são feitos nela. MEDIDO (print do Explorer): existem Workspace.Map.Npcs.NPC_LojaDeArmas e
--- Workspace.Map.Sistemas.LojaDeArmas, e o título da janela é "LOJA DE ARMAS".
--- NÃO MEDIDO: qual instância abre a janela (ProximityPrompt, ClickDetector ou outro), se o título é um
--- TextLabel (a confirmação depende disso) e se o executor oferece fireproximityprompt/fireclickdetector.
--- v1.9.29 (abre em menos de 1 s): os gatilhos são achados uma vez (cache; também pré-carregado 3 s depois de executar o
--- script) e o clique dispara TODOS ao mesmo tempo, sem esperar um por vez. Onda 1 (t=0): fireproximityprompt /
--- fireclickdetector. Onda 2 (t=SecondWaveSeconds, só se a janela ainda não apareceu): firesignal(Triggered) nos
--- ProximityPrompts. No fim de OpenSeconds, se a janela já existe escondida na PlayerGui, ela é mostrada à força. O script
--- gasta no máximo OpenSeconds (0,9 s) esperando; se o JOGO demora mais que isso para abrir a janela por conta própria, o
--- tempo não é controlável aqui. HoldDuration, distância e linha de visão são alterados só localmente e restaurados.
--- NÃO MEDIDO no jogo: qual gatilho abre a janela e quanto o jogo leva; o console mostra "aberta em X s".
-local Shop = { Busy = false, StatusLabel = nil, MaxTriggers = 6, OpenSeconds = 0.9, SecondWaveSeconds = 0.35,
-    PollSeconds = 0.05, RescanSeconds = 0.2, WindowTitle = nil, TriggerCache = nil }
+-- ═════════════════════════════ 7c. MÓDULO LOJA (COMPRAR, EQUIPAR E DESEQUIPAR ARMAS) ═════════════════════════════
+-- v1.9.49: sistema trazido do script "peito_de_almondega" que você enviou. Segundo os comentários dele, medido no código
+-- da loja do jogo (GunShopGui.Handler): serviço Knit "ItemShopService" com IsBought(nome), BuyOrEquip(nome) e Unequip()
+-- (sem argumentos: desequipa as armas); armas e preços vêm de ReplicatedStorage.Modules.Utils.Items; "[CI] Cidadão" paga
+-- 70%. O jogo só mostra a C4 a ele; este menu a mostra nas Terciárias para todos (v1.9.51). NÃO TESTADO neste hub. O saldo e a compra são decididos pelo servidor.
+local Shop = { Order = {}, Rows = {}, Bought = {}, Service = nil, Built = false, Building = false, Busy = false, Refreshing = false,
+    StatusLabel = nil }
 
-local function setShopStatus(text)
+function Shop.status(text)
     if Shop.StatusLabel and Shop.StatusLabel.Parent then
         Shop.StatusLabel.Text = text
     end
 end
 
-function Shop.log(text)
-    print("[Aetheris LOJA] " .. text)
+function Shop.require(path)
+    local node = game:GetService("ReplicatedStorage")
+    for _, name in ipairs(path) do
+        node = node and node:FindFirstChild(name)
+    end
+    if not node then
+        return nil, "módulo " .. table.concat(path, ".") .. " não encontrado"
+    end
+    local ok, result = pcall(require, node)
+    if not ok then
+        return nil, tostring(result)
+    end
+    return result
 end
 
-function Shop.normalize(text)
-    return (string.lower(text):gsub("[^%w]", ""))
+-- Espera o Knit do jogo; chamar só dentro de task.spawn.
+function Shop.getService()
+    if Shop.Service then
+        return Shop.Service
+    end
+    local knit, err = Shop.require({ "Modules", "Packages", "Knit" })
+    if not knit then
+        return nil, err
+    end
+    local lastError = "Knit não iniciou"
+    for _ = 1, 20 do
+        local ok, result = pcall(knit.GetService, "ItemShopService")
+        if ok and result then
+            Shop.Service = result
+            return result
+        end
+        lastError = tostring(result)
+        task.wait(0.25)
+    end
+    return nil, lastError
 end
 
-function Shop.isShown(object)
-    local node = object
-    while node do
-        if node:IsA("GuiObject") and not node.Visible then
+-- Devolve ok e o resultado (ou o erro). Se o Knit do jogo devolver Promise, espera por ela.
+function Shop.call(method, argument)
+    local service, err = Shop.getService()
+    if not service then
+        return false, err
+    end
+    local ok, success, value = pcall(function()
+        local result
+        if argument == nil then
+            result = service[method](service)
+        else
+            result = service[method](service, argument)
+        end
+        if type(result) == "table" and type(result.await) == "function" then
+            return result:await()
+        end
+        return true, result
+    end)
+    if not ok then
+        return false, success
+    end
+    return success, value
+end
+
+function Shop.citizen()
+    local team = LocalPlayer.Team
+    return team ~= nil and team.Name == "[CI] Cidadão"
+end
+
+function Shop.price(item)
+    local price = tonumber(item.Price) or 0
+    if Shop.citizen() then
+        price = price * 0.7
+    end
+    return math.floor(price + 0.5)
+end
+
+-- Mesma regra da loja do jogo: Tool com o nome da arma na mochila ou no personagem.
+function Shop.equipped(name)
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    for _, container in pairs({ backpack, LocalPlayer.Character }) do
+        local found = container:FindFirstChild(name)
+        if found and found:IsA("Tool") then
+            return true
+        end
+    end
+    return false
+end
+
+function Shop.paint()
+    for name, row in pairs(Shop.Rows) do
+        row.price.Text = row.item.Price and ("R$" .. Shop.price(row.item)) or "Preço não informado"
+        local equipped = Shop.equipped(name)
+        if equipped then
+            row.buy.Text = "Equipado"
+        elseif Shop.Bought[name] == true then
+            row.buy.Text = "Equipar"
+        elseif Shop.Bought[name] == false then
+            row.buy.Text = "Comprar"
+        else
+            row.buy.Text = "..."
+        end
+        row.unequip.TextTransparency = equipped and 0 or 0.6
+        row.unequip.BackgroundTransparency = equipped and 0 or 0.6
+    end
+end
+
+-- Pergunta ao servidor quais armas você já comprou.
+function Shop.refresh()
+    if Shop.Refreshing then
+        return
+    end
+    Shop.Refreshing = true
+    task.spawn(function()
+        local failure = nil
+        for name, row in pairs(Shop.Rows) do
+            local ok, result = Shop.call("IsBought", name)
+            if ok then
+                Shop.Bought[name] = result == true
+            else
+                failure = name .. ": " .. tostring(result)
+                if not Shop.Service then
+                    break   -- sem o serviço, nenhuma outra consulta vai funcionar
+                end
+            end
+        end
+        Shop.Refreshing = false
+        Shop.paint()
+        if failure then
+            warn("[Aetheris LOJA] IsBought falhou: " .. tostring(failure))
+            Shop.status("Não consegui consultar as compras (veja o console).")
+        end
+    end)
+end
+
+-- Comprar e equipar são o mesmo método do jogo.
+function Shop.buy(name)
+    if Shop.Busy or Shop.equipped(name) then
+        return
+    end
+    if Shop.Bought[name] == nil then
+        Shop.status("Ainda consultando se você já comprou: " .. name)
+        Shop.refresh()
+        return
+    end
+    Shop.Busy = true
+    Shop.status("Enviando: " .. name .. "...")
+    task.spawn(function()
+        local ok, result = Shop.call("BuyOrEquip", name)
+        if ok and result == true then
+            local okBought, bought = Shop.call("IsBought", name)
+            if okBought then
+                Shop.Bought[name] = bought == true
+            end
+            Shop.status("Pronto: " .. name)
+        else
+            if not ok then
+                warn("[Aetheris LOJA] BuyOrEquip falhou: " .. tostring(result))
+            end
+            Shop.status("Recusado: " .. name)
+        end
+        Shop.Busy = false
+        Shop.paint()
+    end)
+end
+
+-- Espera até 3 s a arma entrar ou sair do inventário.
+function Shop.waitEquipped(name, wanted)
+    local deadline = os.clock() + 3
+    while Shop.equipped(name) ~= wanted do
+        if os.clock() >= deadline then
             return false
         end
-        if node:IsA("LayerCollector") and not node.Enabled then
-            return false
-        end
-        node = node.Parent
+        task.wait(0.05)
     end
     return true
 end
 
--- Procura o título "LOJA DE ARMAS" na PlayerGui (ignora o próprio menu do script).
--- Devolve (objeto, visível). Prefere um título visível; senão devolve um escondido.
-function Shop.findWindow()
-    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if not playerGui then
-        return nil, false
-    end
-    local hidden = nil
-    for _, object in ipairs(playerGui:GetDescendants()) do
-        if (object:IsA("TextLabel") or object:IsA("TextButton")) and Shop.normalize(object.Text) == "lojadearmas"
-            and not object:IsDescendantOf(MenuGui) and not object:IsDescendantOf(OverlayGui) then
-            if Shop.isShown(object) then
-                Shop.WindowTitle = object
-                return object, true
-            end
-            hidden = hidden or object
-        end
-    end
-    Shop.WindowTitle = hidden
-    return hidden, false
-end
-
--- Checagem barata: o título já encontrado ainda existe, ainda diz "LOJA DE ARMAS" e está visível.
-function Shop.cachedShown()
-    local title = Shop.WindowTitle
-    return title ~= nil and title:IsDescendantOf(game) and Shop.normalize(title.Text) == "lojadearmas"
-        and Shop.isShown(title)
-end
-
-function Shop.waitShown(seconds)
-    local deadline = os.clock() + seconds
-    local nextScan = 0
-    repeat
-        if Shop.cachedShown() then
-            return true
-        end
-        if os.clock() >= nextScan then
-            local _, shown = Shop.findWindow()
-            if shown then
-                return true
-            end
-            nextScan = os.clock() + Shop.RescanSeconds
-        end
-        task.wait(Shop.PollSeconds)
-    until os.clock() > deadline
-    return false
-end
-
--- O gatilho é da loja se ele, ou um ancestral dentro do Workspace, tem "loja"/"shop"/"store" no nome, ou se o texto
--- do ProximityPrompt tem isso. "Armario de armas" NÃO combina (é o armário, não a loja).
-function Shop.matchesShop(object)
-    local node = object
-    while node and node ~= workspace do
-        local name = Shop.normalize(node.Name)
-        if string.find(name, "loja", 1, true) or string.find(name, "shop", 1, true) or string.find(name, "store", 1, true) then
-            return true
-        end
-        node = node.Parent
-    end
-    if object:IsA("ProximityPrompt") then
-        local text = Shop.normalize(object.ActionText .. object.ObjectText)
-        return string.find(text, "loja", 1, true) ~= nil or string.find(text, "shop", 1, true) ~= nil
-            or string.find(text, "store", 1, true) ~= nil
-    end
-    return false
-end
-
--- Imprime no console o que existe dentro de uma raiz (contagem por classe), para descobrir o que abre a loja.
-function Shop.logRoot(root)
-    local counts, order = {}, {}
-    for _, object in ipairs(root:GetDescendants()) do
-        local class = object.ClassName
-        if not counts[class] then
-            counts[class] = 0
-            order[#order + 1] = class
-        end
-        counts[class] = counts[class] + 1
-    end
-    local parts = {}
-    for index, class in ipairs(order) do
-        if index > 20 then
-            parts[#parts + 1] = "..."
-            break
-        end
-        parts[#parts + 1] = class .. "=" .. counts[class]
-    end
-    Shop.log(string.format("%s (%s): %s", root:GetFullName(), root.ClassName,
-        #parts > 0 and table.concat(parts, ", ") or "sem descendentes"))
-end
-
--- Devolve a lista de gatilhos (ProximityPrompt e ClickDetector) do NPC e do sistema da loja, quantas raízes existem e
--- as raízes. Se as raízes não tiverem nenhum gatilho, procura no Workspace inteiro por gatilhos com nome de loja.
-function Shop.findTriggers()
-    local map = workspace:FindFirstChild("Map")
-    local npcs = map and map:FindFirstChild("Npcs")
-    local systems = map and map:FindFirstChild("Sistemas")
-    local roots = {}
-    local npc = npcs and npcs:FindFirstChild("NPC_LojaDeArmas")
-    local system = systems and systems:FindFirstChild("LojaDeArmas")
-    if npc then
-        roots[#roots + 1] = npc
-    end
-    if system then
-        roots[#roots + 1] = system
-    end
-    local prompts, clickers = {}, {}
-    for _, root in ipairs(roots) do
-        for _, object in ipairs(root:GetDescendants()) do
-            if object:IsA("ProximityPrompt") then
-                prompts[#prompts + 1] = object
-            elseif object:IsA("ClickDetector") then
-                clickers[#clickers + 1] = object
-            end
-        end
-    end
-    if #prompts + #clickers == 0 then
-        for _, object in ipairs(workspace:GetDescendants()) do
-            if (object:IsA("ProximityPrompt") or object:IsA("ClickDetector")) and Shop.matchesShop(object) then
-                local list = object:IsA("ProximityPrompt") and prompts or clickers
-                list[#list + 1] = object
-            end
-        end
-        Shop.log(string.format("raízes sem gatilho; busca por nome no Workspace: ProximityPrompt %d, ClickDetector %d",
-            #prompts, #clickers))
-    end
-    return prompts, clickers, #roots, roots
-end
-
--- Prepara um gatilho para disparo remoto: distância enorme, sem linha de visão, ativo e sem tempo de segurar.
--- Devolve a função que desfaz essas mudanças locais.
-function Shop.arm(object)
-    local savedDistance = object.MaxActivationDistance
-    object.MaxActivationDistance = 100000
-    if object:IsA("ProximityPrompt") then
-        local savedLineOfSight, savedEnabled, savedHold = object.RequiresLineOfSight, object.Enabled, object.HoldDuration
-        object.RequiresLineOfSight = false
-        object.Enabled = true
-        object.HoldDuration = 0
-        return function()
-            object.MaxActivationDistance = savedDistance
-            object.RequiresLineOfSight = savedLineOfSight
-            object.Enabled = savedEnabled
-            object.HoldDuration = savedHold
-        end
-    end
-    return function()
-        object.MaxActivationDistance = savedDistance
-    end
-end
-
--- Dispara um gatilho (sem esperar a janela). useSignal: em ProximityPrompt usa firesignal(Triggered).
-function Shop.fire(object, useSignal)
-    return pcall(function()
-        if object:IsA("ProximityPrompt") then
-            if useSignal then
-                if type(firesignal) ~= "function" then
-                    error("o executor não oferece firesignal")
-                end
-                firesignal(object.Triggered, LocalPlayer)
-            elseif type(fireproximityprompt) == "function" then
-                fireproximityprompt(object)
-            else
-                object:InputHoldBegin()
-                task.wait(0.05)
-                object:InputHoldEnd()
-            end
-        elseif type(fireclickdetector) == "function" then
-            fireclickdetector(object)
-        else
-            error("o executor não oferece fireclickdetector")
-        end
-    end)
-end
-
--- Gatilhos da loja (no máximo MaxTriggers, ProximityPrompt primeiro). Reaproveita o cache enquanto todos existirem.
-function Shop.collectTriggers()
-    local cache = Shop.TriggerCache
-    if cache then
-        local alive = true
-        for _, object in ipairs(cache.list) do
-            if not object:IsDescendantOf(game) then
-                alive = false
-                break
-            end
-        end
-        if alive then
-            return cache.list, cache.rootCount, cache.roots
-        end
-    end
-    local prompts, clickers, rootCount, roots = Shop.findTriggers()
-    local list = {}
-    for _, group in ipairs({ prompts, clickers }) do
-        for _, object in ipairs(group) do
-            if #list < Shop.MaxTriggers then
-                list[#list + 1] = object
-            end
-        end
-    end
-    Shop.TriggerCache = #list > 0 and { list = list, rootCount = rootCount, roots = roots } or nil
-    return list, rootCount, roots
-end
-
--- Último recurso: a janela já existe na PlayerGui, só está escondida. Liga cada ancestral escondido.
-function Shop.forceShow(window)
-    local node = window
-    while node do
-        if node:IsA("GuiObject") and not node.Visible then
-            node.Visible = true
-        end
-        if node:IsA("LayerCollector") and not node.Enabled then
-            node.Enabled = true
-        end
-        node = node.Parent
-    end
-end
-
-function Shop.open()
-    if Shop.Busy then
+-- v1.9.50: o Unequip() do jogo não recebe nome e tira todas as armas. Para tirar só uma: guarda as outras equipadas,
+-- chama Unequip() e equipa as outras de novo. Só reequipa o que IsBought confirma, porque BuyOrEquip numa arma não
+-- comprada faria uma compra.
+function Shop.unequip(selected)
+    if Shop.Busy or not Shop.equipped(selected) then
         return
     end
     Shop.Busy = true
+    Shop.status("Desequipando: " .. selected .. "...")
     task.spawn(function()
-        local ok, err = pcall(function()
-            local started = os.clock()
-            if Shop.cachedShown() or select(2, Shop.findWindow()) then
-                Shop.log("janela já considerada aberta: " .. (Shop.WindowTitle and Shop.WindowTitle:GetFullName() or "?"))
-                setShopStatus("A loja de armas já está aberta.")
-                return
-            end
-            setShopStatus("Abrindo a loja de armas...")
-
-            local list, rootCount, roots = Shop.collectTriggers()
-            local restores, armed = {}, {}
-            local function fireAll(useSignal)
-                for _, object in ipairs(list) do
-                    if not armed[object] then
-                        armed[object] = true
-                        restores[#restores + 1] = Shop.arm(object)
+        local ran, problem = pcall(function()
+            local keep, notOwned = {}, {}
+            for name in pairs(Shop.Rows) do
+                if name ~= selected and Shop.equipped(name) then
+                    local ok, bought = Shop.call("IsBought", name)
+                    if not ok then
+                        warn("[Aetheris LOJA] IsBought falhou: " .. tostring(bought))
+                        Shop.status("Não consegui consultar " .. name .. "; nada foi desequipado.")
+                        return
                     end
-                    task.spawn(function()
-                        local okFire, fireErr = Shop.fire(object, useSignal)
-                        if not okFire then
-                            Shop.log(string.format("%s %s: erro ao disparar: %s", object.ClassName, object:GetFullName(), tostring(fireErr)))
-                        end
-                    end)
+                    if bought == true then
+                        keep[#keep + 1] = name
+                    else
+                        notOwned[#notOwned + 1] = name
+                    end
                 end
             end
 
-            local shown, wave = false, 0
-            if #list > 0 then
-                fireAll(false)
-                wave = 1
-                shown = Shop.waitShown(math.max(0, started + Shop.SecondWaveSeconds - os.clock()))
-                if not shown then
-                    fireAll(true)
-                    wave = 2
-                    shown = Shop.waitShown(math.max(0, started + Shop.OpenSeconds - os.clock()))
+            local ok, result = Shop.call("Unequip")
+            if not ok or result ~= true then
+                warn("[Aetheris LOJA] Unequip falhou: " .. tostring(result))
+                Shop.status("Não consegui desequipar.")
+                return
+            end
+            -- Só reequipa depois que o inventário mostrar a saída, senão a arma antiga ainda parece equipada.
+            Shop.waitEquipped(selected, false)
+            for _, name in ipairs(keep) do
+                Shop.waitEquipped(name, false)
+            end
+
+            local missing = {}
+            for _, name in ipairs(keep) do
+                if not Shop.equipped(name) then
+                    local okEquip, equipped = Shop.call("BuyOrEquip", name)
+                    if not (okEquip and equipped == true and Shop.waitEquipped(name, true)) then
+                        warn("[Aetheris LOJA] não reequipei " .. name .. ": " .. tostring(equipped))
+                        missing[#missing + 1] = name
+                    end
                 end
             end
-            for _, restore in ipairs(restores) do
-                pcall(restore)
+            for _, name in ipairs(notOwned) do
+                if not Shop.equipped(name) then
+                    missing[#missing + 1] = name
+                end
             end
 
-            local elapsed = os.clock() - started
-            if shown then
-                setShopStatus(string.format("Loja de armas aberta em %.2f s. Compre ou equipe na janela do jogo.", elapsed))
-                Shop.log(string.format("janela aberta em %.2f s (onda %d, %d gatilho(s) disparados juntos)", elapsed, wave, #list))
-                return
-            end
-
-            local window = Shop.findWindow()
-            if window then
-                Shop.forceShow(window)
-                Shop.log(string.format("janela mostrada à força em %.2f s: %s", os.clock() - started, window:GetFullName()))
-                setShopStatus(#list > 0 and "Nenhum gatilho abriu a loja a tempo; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade)."
-                    or "Sem gatilho no mapa; mostrei a janela à força (se os botões não funcionarem, o jogo não a abriu de verdade).")
-                return
-            end
-
-            for _, root in ipairs(roots) do
-                Shop.logRoot(root)
-            end
-            for _, object in ipairs(list) do
-                Shop.log(object.ClassName .. " " .. object:GetFullName() .. (object:IsA("ProximityPrompt")
-                    and string.format(": ActionText=%q ObjectText=%q", object.ActionText, object.ObjectText) or ""))
-            end
-            Shop.log(string.format("sem janela após %.2f s | raízes: %d/2 | gatilhos: %d | fireproximityprompt: %s | fireclickdetector: %s | firesignal: %s",
-                elapsed, rootCount, #list, tostring(type(fireproximityprompt) == "function"),
-                tostring(type(fireclickdetector) == "function"), tostring(type(firesignal) == "function")))
-            if rootCount == 0 and #list == 0 then
-                setShopStatus("NPC_LojaDeArmas e LojaDeArmas não estão carregados no cliente. Vá até a loja e tente de novo.")
-            elseif #list == 0 then
-                setShopStatus("Achei o NPC/sistema da loja, mas sem ProximityPrompt nem ClickDetector. Veja o console [Aetheris LOJA].")
+            if Shop.equipped(selected) then
+                Shop.status("O jogo não desequipou " .. selected .. ".")
+            elseif #missing > 0 then
+                Shop.status("Desequipada: " .. selected .. ". Não voltaram: " .. table.concat(missing, ", "))
             else
-                setShopStatus("Acionei " .. #list .. " gatilho(s), mas não detectei a janela da loja. Veja o console [Aetheris LOJA].")
+                Shop.status("Desequipada: " .. selected)
             end
         end)
-        if not ok then
-            setShopStatus("Erro: " .. tostring(err))
-            Shop.log("erro: " .. tostring(err))
+        if not ran then
+            warn("[Aetheris LOJA] erro ao desequipar: " .. tostring(problem))
+            Shop.status("Erro ao desequipar (veja o console).")
         end
         Shop.Busy = false
+        Shop.paint()
     end)
 end
 
--- Pré-carrega gatilhos e título da janela para o primeiro clique não gastar tempo procurando.
-task.spawn(function()
-    task.wait(3)
-    pcall(function()
-        Shop.collectTriggers()
-        Shop.findWindow()
+-- v1.9.52: ações em todas as armas do menu. NÃO MEDIDO: se o jogo limita quantas ficam equipadas ao mesmo tempo
+-- (se limitar, "Equipar todas" termina só com as que ele permitir) e se há intervalo mínimo entre compras.
+function Shop.runBulk(label, action)
+    if Shop.Busy then
+        Shop.status("Espere a ação anterior terminar.")
+        return
+    end
+    Shop.Busy = true
+    Shop.status(label .. "...")
+    task.spawn(function()
+        local ran, problem = pcall(action)
+        if not ran then
+            warn("[Aetheris LOJA] erro em " .. label .. ": " .. tostring(problem))
+            Shop.status("Erro em " .. label .. " (veja o console).")
+        end
+        Shop.Busy = false
+        Shop.paint()
     end)
-end)
+end
+
+-- Armas que o servidor disse que você não comprou e que têm preço; devolve também o total e quantas faltam consultar.
+function Shop.pending()
+    local names, total, unknown = {}, 0, 0
+    for _, name in ipairs(Shop.Order) do
+        local item = Shop.Rows[name].item
+        if Shop.Bought[name] == nil then
+            unknown = unknown + 1
+        elseif Shop.Bought[name] == false and item.Price then
+            names[#names + 1] = name
+            total = total + Shop.price(item)
+        end
+    end
+    return names, total, unknown
+end
+
+function Shop.buyAll(names)
+    Shop.runBulk("Comprando todas", function()
+        local bought, failed = 0, {}
+        for index, name in ipairs(names) do
+            Shop.status(string.format("Comprando %d/%d: %s", index, #names, name))
+            -- Confere de novo: BuyOrEquip numa arma já comprada só equiparia.
+            local ok, owned = Shop.call("IsBought", name)
+            if ok and owned ~= true then
+                local okBuy, result = Shop.call("BuyOrEquip", name)
+                local okCheck, now = Shop.call("IsBought", name)
+                Shop.Bought[name] = okCheck and now == true
+                if Shop.Bought[name] then
+                    bought = bought + 1
+                else
+                    failed[#failed + 1] = name
+                    warn("[Aetheris LOJA] compra recusada: " .. name .. " (" .. tostring(okBuy and result) .. ")")
+                end
+            elseif not ok then
+                failed[#failed + 1] = name
+            end
+            Shop.paint()
+        end
+        Shop.status(string.format("Compradas: %d de %d.", bought, #names)
+            .. (#failed > 0 and (" Falharam: " .. table.concat(failed, ", ")) or ""))
+    end)
+end
+
+function Shop.equipAll()
+    Shop.runBulk("Equipando todas", function()
+        local done, failed = 0, {}
+        for _, name in ipairs(Shop.Order) do
+            if not Shop.equipped(name) then
+                local ok, owned = Shop.call("IsBought", name)
+                if ok and owned == true then   -- nunca compra
+                    Shop.status("Equipando: " .. name)
+                    local okEquip, result = Shop.call("BuyOrEquip", name)
+                    if okEquip and result == true and Shop.waitEquipped(name, true) then
+                        done = done + 1
+                    else
+                        failed[#failed + 1] = name
+                    end
+                    Shop.paint()
+                end
+            end
+        end
+        Shop.status(string.format("Equipadas agora: %d.", done)
+            .. (#failed > 0 and (" Falharam: " .. table.concat(failed, ", ")) or ""))
+    end)
+end
+
+function Shop.unequipAll()
+    Shop.runBulk("Desequipando todas", function()
+        local ok, result = Shop.call("Unequip")
+        if ok and result == true then
+            Shop.status("Todas as armas foram desequipadas.")
+        else
+            warn("[Aetheris LOJA] Unequip falhou: " .. tostring(result))
+            Shop.status("Não consegui desequipar.")
+        end
+    end)
+end
 
 -- ═══════════════════════════ 7e. BOOSTER FPS E ANTI AFK ═══════════════════════════
 -- Booster FPS: reduz o custo de renderização no cliente (materiais lisos, sem texturas/decals, sem partículas,
@@ -2049,7 +2247,9 @@ local setBooster, setAntiAfk   -- exportados do bloco abaixo
 do
 local Booster = {
     Enabled = false, Generation = 0,
-    Originals = setmetatable({}, { __mode = "k" }),   -- [Instance] = { [propriedade] = valor original }
+    -- [Instance] = { [propriedade] = valor original }. Referência FORTE (v1.9.48): numa tabela fraca o Roblox pode descartar a
+    -- entrada de um objeto que ainda está no jogo, e o original se perde. É esvaziada ao desligar.
+    Originals = {},
     Environment = {},                                 -- { instance, property, value } (Lighting, Terrain)
     Connections = {}, QualityLevel = nil,
 }
@@ -2057,7 +2257,7 @@ local Booster = {
 local BOOST_DISABLE_CLASSES = {
     ParticleEmitter = true, Trail = true, Beam = true, Smoke = true, Fire = true, Sparkles = true,
     BloomEffect = true, BlurEffect = true, ColorCorrectionEffect = true, DepthOfFieldEffect = true,
-    SunRaysEffect = true, Clouds = true,
+    SunRaysEffect = true, Clouds = true, PointLight = true, SpotLight = true, SurfaceLight = true,
 }
 local BOOST_BATCH = 400   -- instâncias processadas por quadro
 
@@ -2086,6 +2286,11 @@ local function boostInstance(instance)
         boostSetting(instance, "Visible", false)
     elseif className == "Atmosphere" then
         boostSetting(instance, "Density", 0)
+        boostSetting(instance, "Haze", 0)
+        boostSetting(instance, "Glare", 0)
+    elseif className == "SurfaceAppearance" then
+        -- Os mapas PBR não podem ser trocados em execução: o objeto é retirado e devolvido ao desligar.
+        boostSetting(instance, "Parent", nil)
     elseif instance:IsA("Decal") then   -- Decal e Texture
         boostSetting(instance, "Transparency", 1)
     elseif className == "SpecialMesh" then
@@ -2127,11 +2332,20 @@ local function boostEnvironment()
 end
 
 local function restoreBooster()
+    local total, failed = 0, 0
     for instance, saved in pairs(Booster.Originals) do
+        total = total + 1
+        local allOk = true
         for property, value in pairs(saved) do
-            pcall(function() instance[property] = value end)
+            if not pcall(function() instance[property] = value end) then
+                allOk = false
+            end
+        end
+        if not allOk then
+            failed = failed + 1   -- em geral, objeto que o jogo já destruiu
         end
     end
+    print(string.format("[Aetheris BOOSTER] desligado: %d objetos processados na restauração, %d falharam.", total, failed))
     table.clear(Booster.Originals)
     for _, record in ipairs(Booster.Environment) do
         pcall(function() record.instance[record.property] = record.value end)
@@ -2180,9 +2394,12 @@ function setBooster(enabled)
     end
     local generation = Booster.Generation
     local function onAdded(instance)
-        if Booster.Enabled and Booster.Generation == generation then
-            pcall(boostInstance, instance)
-        end
+        -- Adiado: o Parent não pode ser trocado enquanto o objeto ainda está sendo inserido.
+        task.defer(function()
+            if Booster.Enabled and Booster.Generation == generation then
+                pcall(boostInstance, instance)
+            end
+        end)
     end
     Booster.Connections[1] = workspace.DescendantAdded:Connect(onAdded)
     Booster.Connections[2] = Lighting.DescendantAdded:Connect(onAdded)
@@ -2234,7 +2451,7 @@ do
 local Schema = {
     { "Esp", "Enabled", "bool" }, { "Esp", "Box", "bool" }, { "Esp", "Health", "bool" },
     { "Esp", "Chams", "bool" }, { "Esp", "Lines", "bool" }, { "Esp", "Skeleton", "bool" },
-    { "Esp", "Name", "bool" }, { "Esp", "Distance", "bool" }, { "Esp", "Team", "bool" }, { "Esp", "MaxDistance", "num", 100, 3000 },
+    { "Esp", "Name", "bool" }, { "Esp", "Distance", "bool" }, { "Esp", "Team", "bool" }, { "Esp", "Rank", "bool" }, { "Esp", "MaxDistance", "num", 100, 3000 },
     { "Team", "Enabled", "bool" },
     { "Aimbot", "Enabled", "bool" }, { "Aimbot", "ShowFov", "bool" }, { "Aimbot", "FovRadius", "num", 20, 600 },
     { "Aimbot", "Smoothing", "num", 0, 0.95 },
@@ -2245,7 +2462,7 @@ local Schema = {
     { "Hitbox", "Enabled", "bool" }, { "Hitbox", "Size", "num", 2, 15 }, { "Hitbox", "Transparency", "num", 0, 1 },
     { "Hitbox", "Shape", "enum", { "Block", "Ball" } }, { "Hitbox", "DamagePart", "enum", { "Body", "Head" } },
     { "Weapon", "NoRecoil", "bool" }, { "Weapon", "InfiniteAmmo", "bool" }, { "Weapon", "AutoReload", "bool" },
-    { "Weapon", "FastReload", "bool" }, { "Weapon", "FastReloadFactor", "num", 2, 10 },
+    { "Weapon", "FastReload", "bool" }, { "Weapon", "ReloadAt", "num", 1, 50 },
     -- Exercícios: só o tipo e a velocidade são salvos; "Enabled" nunca é restaurado (não inicia sozinho).
     { "Exercise", "Type", "enum", { "JumpingJack", "PushUp", "PullUp" } },
     { "Exercise", "Speed", "num", 0, 1 },
@@ -5445,7 +5662,6 @@ local function pixelsFormat(value) return string.format("%d px", math.floor(valu
 local function speedFormat(value) return string.format("%d studs/s", math.floor(value + 0.5)) end
 local function powerFormat(value) return string.format("%d", math.floor(value + 0.5)) end
 local function millisecondsFormat(value) return string.format("%d ms", math.floor(value + 0.5)) end
-local function multiplierFormat(value) return string.format("%dx", math.floor(value + 0.5)) end
 local function exerciseSpeedFormat(value)
     if value < 0.05 then
         return "0,0 (normal)"
@@ -5546,11 +5762,27 @@ local serverTypeLabel = addInfoRow(infoPage, "Tipo de servidor")
 local playersLabel = addInfoRow(infoPage, "Jogadores")
 serverTypeLabel.Text = readServerType()
 playersLabel.Text = readPlayersText()
+local antiAfkNote   -- só mostra texto se o Anti AFK não puder ser ligado
+addToggle(infoPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
+    Config.Misc.AntiAfk = v
+    local ok = setAntiAfk(v)
+    antiAfkNote.Text = ""
+    if not ok and v then
+        Config.Misc.AntiAfk = false
+        refreshUi()
+        antiAfkNote.Text = "Anti AFK indisponível: o serviço VirtualUser não respondeu."
+    end
+end, function() return Config.Misc.AntiAfk end)
+antiAfkNote = addNote(infoPage, "")
 
 addSection(infoPage, "Desempenho")
 local fpsLabel = addInfoRow(infoPage, "FPS")
 local pingLabel = addInfoRow(infoPage, "Ping")
 pingLabel.Text = readPingText()
+addToggle(infoPage, "Booster FPS", Config.Misc.BoosterFps, function(v)
+    Config.Misc.BoosterFps = v
+    setBooster(v)
+end, function() return Config.Misc.BoosterFps end)
 
 local InfoStats = { Accumulator = 0, Frames = 0 }
 function updateInfo(deltaTime)
@@ -5789,6 +6021,7 @@ addDropdown(combatPage, "Funções do ESP", {
     { label = "Nome", value = "Name" },
     { label = "Distância", value = "Distance" },
     { label = "Time", value = "Team" },
+    { label = "Patente", value = "Rank" },
     { label = "Chams", value = "Chams" },
     { label = "Linhas", value = "Lines" },
     { label = "Esqueleto", value = "Skeleton" },
@@ -5879,13 +6112,210 @@ addSlider(combatPage, "Transparência", 0, 1, 0.05, Config.Hitbox.Transparency, 
 addSection(combatPage, "Armas")
 addToggle(combatPage, "Sem recoil", Config.Weapon.NoRecoil, function(v) Config.Weapon.NoRecoil = v end, function() return Config.Weapon.NoRecoil end)
 addToggle(combatPage, "Munição infinita (999999)", Config.Weapon.InfiniteAmmo, function(v) Config.Weapon.InfiniteAmmo = v end, function() return Config.Weapon.InfiniteAmmo end)
-addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) Config.Weapon.AutoReload = v end, function() return Config.Weapon.AutoReload end)
 addToggle(combatPage, "Recarga rápida", Config.Weapon.FastReload, function(v) Config.Weapon.FastReload = v end, function() return Config.Weapon.FastReload end)
-addSlider(combatPage, "Fator da recarga rápida", 2, 10, 1, Config.Weapon.FastReloadFactor, multiplierFormat,
-    function(v) Config.Weapon.FastReloadFactor = v end, function() return Config.Weapon.FastReloadFactor end)
+addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) Config.Weapon.AutoReload = v end, function() return Config.Weapon.AutoReload end)
+addSlider(combatPage, "Recarregar quando restarem (balas)", 1, 50, 1, Config.Weapon.ReloadAt, powerFormat,
+    function(v) Config.Weapon.ReloadAt = v end, function() return Config.Weapon.ReloadAt end)
 
 addSection(combatPage, "Loja de armas")
-addButton(combatPage, "Comprar/equipar arma", Theme.ElementHi, function() Shop.open() end)
+do
+    local container = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
+        BackgroundTransparency = 0.1, BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = combatPage,
+    })
+    addCorner(container, 8)
+    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = container })
+    local header = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, AutoButtonColor = false, Font = FontBold,
+        TextSize = 13, TextColor3 = Theme.Text, Text = "Selecionar arma  v", LayoutOrder = 1, Parent = container,
+    })
+    local list = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        Visible = false, LayoutOrder = 2, Parent = container,
+    })
+    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4), Parent = list })
+
+    local order = 0
+    local function nextRow()
+        order = order + 1
+        return order
+    end
+
+    local function rowButton(parent, text, offset, color, onClick)
+        local button = new("TextButton", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, offset, 0.5, 0), Size = UDim2.fromOffset(76, 26),
+            BackgroundColor3 = color, BorderSizePixel = 0, Font = FontBold, TextSize = 11,
+            TextColor3 = Color3.new(1, 1, 1), Text = text, Parent = parent,
+        })
+        addCorner(button, 6)
+        button.Activated:Connect(onClick)
+        return button
+    end
+
+    local function addWeaponRow(name, item)
+        local frame = new("Frame", {
+            Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, LayoutOrder = nextRow(), Parent = list,
+        })
+        makeLabel(frame, name, {
+            Position = UDim2.fromOffset(12, 2), Size = UDim2.new(1, -182, 0, 18), TextSize = 12,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+        })
+        local price = makeLabel(frame, "", {
+            Position = UDim2.fromOffset(12, 19), Size = UDim2.new(1, -182, 0, 14), TextSize = 11,
+            TextColor3 = Color3.fromRGB(80, 230, 120), Font = FontBold,
+        })
+        table.insert(Shop.Order, name)
+        Shop.Rows[name] = {
+            frame = frame, item = item, price = price,
+            buy = rowButton(frame, "...", -88, Theme.ElementHi, function() Shop.buy(name) end),
+            unequip = rowButton(frame, "Desequipar", -8, Theme.Danger, function() Shop.unequip(name) end),
+        }
+    end
+
+    -- Os 3 botões de ações em massa, acima das Primárias.
+    local function addBulkButtons()
+        local bar = new("Frame", {
+            Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, LayoutOrder = nextRow(), Parent = list,
+        })
+        local function bulkButton(column, text, color, onClick)
+            local button = new("TextButton", {
+                Position = UDim2.new((column - 1) / 3, 4, 0, 2), Size = UDim2.new(1 / 3, -8, 0, 30),
+                BackgroundColor3 = color, BorderSizePixel = 0, Font = FontBold, TextSize = 11, TextWrapped = true,
+                TextColor3 = Color3.new(1, 1, 1), Text = text, Parent = bar,
+            })
+            addCorner(button, 6)
+            button.Activated:Connect(function() onClick(button) end)
+            return button
+        end
+        bulkButton(1, "Desequipar todas", Theme.Danger, function() Shop.unequipAll() end)
+        local armed = nil   -- compra aguardando o segundo toque
+        bulkButton(2, "Comprar todas", Theme.ElementHi, function(button)
+            if armed then
+                local names = armed
+                armed = nil
+                button.Text = "Comprar todas"
+                Shop.buyAll(names)
+                return
+            end
+            if Shop.Busy then
+                Shop.status("Espere a ação anterior terminar.")
+                return
+            end
+            local names, total, unknown = Shop.pending()
+            -- Uma consulta que falhou não pode travar o botão: só espera enquanto ela ainda está em andamento.
+            if Shop.Refreshing or (#names == 0 and unknown > 0) then
+                Shop.status("Consultando suas compras; tente de novo em instantes.")
+                Shop.refresh()
+                return
+            end
+            if #names == 0 then
+                Shop.status("Nenhuma arma com preço para comprar.")
+                return
+            end
+            armed = names
+            button.Text = "Confirmar R$" .. total
+            Shop.status(string.format("%d armas por R$%d. Toque de novo em até 4 s para comprar.", #names, total)
+                .. (unknown > 0 and (" Sem consulta, fora da compra: " .. unknown) or ""))
+            task.delay(4, function()
+                if armed == names then
+                    armed = nil
+                    button.Text = "Comprar todas"
+                end
+            end)
+        end)
+        bulkButton(3, "Equipar todas", Theme.ElementHi, function() Shop.equipAll() end)
+    end
+
+    -- Monta as linhas com as armas do módulo de itens do jogo (categorias na ordem da loja, nomes em ordem alfabética).
+    local function build()
+        local items, err = Shop.require({ "Modules", "Utils", "Items" })
+        if type(items) ~= "table" then
+            warn("[Aetheris LOJA] " .. tostring(err))
+            Shop.status("Lista de armas indisponível: " .. tostring(err))
+            return false
+        end
+        local categories = { "Primárias", "Secundárias", "Terciárias" }
+        local extra = {}
+        for category, value in pairs(items) do
+            if type(value) == "table" and not table.find(categories, category) then
+                extra[#extra + 1] = category
+            end
+        end
+        table.sort(extra)
+        table.move(extra, 1, #extra, #categories + 1, categories)
+        -- v1.9.51: a C4 sempre entra nas Terciárias, esteja onde estiver no módulo (ou mesmo fora dele). O módulo do jogo não é alterado.
+        local c4 = {}
+        for _, value in pairs(items) do
+            if type(value) == "table" and type(value.C4) == "table" then
+                c4 = value.C4
+            end
+        end
+        addBulkButtons()
+        for _, category in ipairs(categories) do
+            local isTertiary = category == "Terciárias"
+            if type(items[category]) == "table" or isTertiary then
+                local entries, names = {}, {}
+                if type(items[category]) == "table" then
+                    for name, item in pairs(items[category]) do
+                        if type(name) == "string" and type(item) == "table" and name ~= "C4" then
+                            entries[name], names[#names + 1] = item, name
+                        end
+                    end
+                end
+                table.sort(names)
+                if isTertiary then
+                    -- A C4 vai logo abaixo da faca; sem faca nesta categoria, fica no fim.
+                    local position = #names + 1
+                    for index, name in ipairs(names) do
+                        if string.find(string.lower(name), "faca", 1, true) then
+                            position = index + 1
+                            break
+                        end
+                    end
+                    entries.C4 = c4
+                    table.insert(names, position, "C4")
+                end
+                local title = new("Frame", {
+                    Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = nextRow(), Parent = list,
+                })
+                makeLabel(title, tostring(category), {
+                    Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Font = FontBold,
+                    TextSize = 12, TextColor3 = Theme.SubText,
+                })
+                for _, name in ipairs(names) do
+                    addWeaponRow(name, entries[name])
+                end
+            end
+        end
+        return true
+    end
+
+    header.Activated:Connect(function()
+        list.Visible = not list.Visible
+        header.Text = list.Visible and "Selecionar arma  ^" or "Selecionar arma  v"
+        if not list.Visible or Shop.Building then
+            return
+        end
+        Shop.Building = true
+        task.spawn(function()
+            if not Shop.Built then
+                local ok, built = pcall(build)
+                Shop.Built = ok and built == true
+                if not ok then
+                    warn("[Aetheris LOJA] erro ao montar a lista: " .. tostring(built))
+                end
+            end
+            Shop.Building = false
+            Shop.paint()
+            Shop.refresh()
+            -- Equipar, morrer e trocar de time mudam os botões: repinta enquanto o menu estiver aberto.
+            while list.Visible and list.Parent do
+                Shop.paint()
+                task.wait(0.5)
+            end
+        end)
+    end)
+end
 Shop.StatusLabel = addNote(combatPage, "")
 
 -- Aba: Extras -----------------------------------------------------------------------------------------
@@ -6665,22 +7095,6 @@ track(RunService.RenderStepped:Connect(function()
         Escape.note("erro", "erro no Auto sair da algema: " .. tostring(err), false)
     end
 end))
-
-addSection(extrasPage, "Desempenho")
-addToggle(extrasPage, "Booster FPS", Config.Misc.BoosterFps, function(v)
-    Config.Misc.BoosterFps = v
-    setBooster(v)
-end, function() return Config.Misc.BoosterFps end)
-
-addSection(extrasPage, "Sessão")
-addToggle(extrasPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
-    Config.Misc.AntiAfk = v
-    if not setAntiAfk(v) and v then
-        Config.Misc.AntiAfk = false
-        refreshUi()
-        setExtrasStatus("Anti AFK indisponível: o serviço VirtualUser não respondeu.")
-    end
-end, function() return Config.Misc.AntiAfk end)
 
 addSection(extrasPage, "Passe livre")
 addToggle(extrasPage, "Passe livre", Config.Misc.PassLivre, function(v)
