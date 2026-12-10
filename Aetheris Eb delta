@@ -1,10 +1,10 @@
 --[[
-    Aetheris EB do Delta PvP  ·  v1.9.29
+    Aetheris Community / EB do Delta  ·  1.0 (Beta)
     Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
-    · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Booster FPS, Anti AFK, resgatar códigos) · Config (configurações salvas)
+    · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Booster FPS, Anti AFK, Passe livre, Auto sair da algema, resgatar códigos) · Config (configurações salvas)
 
     Sem dependências externas: toda a interface é feita com Instances.
-    Menu: tecla configurável na aba Info (padrão RightShift, PC) ou botão flutuante "A".
+    Menu: tecla configurável na aba Home (padrão RightShift, PC) ou botão flutuante "A".
 
     Organização do arquivo:
         1. Serviços e proteção contra carga dupla
@@ -12,9 +12,11 @@
         3. Infraestrutura (conexões, GUI raiz)
         4. Utilidades de jogo (inclui TeamCheck)
         5. Módulo ESP
-        6. Módulo Aimbot (só trava com uma das 13 armas permitidas na mão e sem parede entre você e o alvo)
+        6. Módulo Aimbot (só trava com uma das 14 armas permitidas na mão e sem parede entre você e o alvo;
+            v1.9.30: Máfia e Cidadão também se miram, mas só com o alvo armado)
         6b. Módulo Triggerbot
-        7. Módulo Hitbox
+        7. Módulo Hitbox (peça local sempre no tronco; "Área" Corpo/Cabeça: raycasts do jogo que acertam a peça
+            são devolvidos com a parte real escolhida, via hook de __namecall; ver Hitbox.ensureHook)
         7b. Módulo Armas (sem recoil, munição infinita, auto recarregar, recarga rápida)
         7c. Módulo Loja (abre a loja de armas do jogo)
         7e. Booster FPS e Anti AFK
@@ -23,11 +25,16 @@
             "Fazer em quantidade": faz N repetições e desativa sozinho)
         8. Módulo Player
         9. Descarregamento
-       10. Interface (hub: abas Info, Player, Exercícios, Combate, Extras e Config)
+       10. Interface (hub: abas Home, Player, Exercícios, Combate, Extras e Config)
+            Logo "A" também no botão flutuante; menu e botão flutuante não saem mais da tela ao arrastar.
+            Tela de carregamento com a logo "A" (PNG embutido); botão X da barra de título removido (o menu fecha pela tecla, pelo botão flutuante ou por "Ocultar menu" na aba Info).
+            v1.9.44: visual novo e animado (inclui tela de carregamento com anel orbital e barra de 0 a 100%, cometa na barra lateral, banda de varredura, anéis e ondas) (borda em gradiente giratório, abertura com zoom e varredura, título com glitch,
+            partículas, abas com indicador, toggles com brilho, botões com brilho ao clicar, botão flutuante pulsante).
+            Os efeitos ficam na tabela Fx (seção 10); só mexem na aparência, nenhuma lógica do hub depende deles.
        11. Ligações finais
 
     LIMITE DO LUAU: uma função aceita no máximo 200 variáveis locais ativas. Como o arquivo inteiro é um
-    único chunk, as seções 5, 7b, 7e, 7f, 7g e a aba Info ficam dentro de blocos do ... end e exportam para o
+    único chunk, as seções 5, 7b, 7e, 7f, 7g e a aba Home ficam dentro de blocos do ... end e exportam para o
     nível superior só o que outras seções usam (declarado em uma linha local antes de cada "do").
     Ao adicionar código, prefira colocá-lo dentro de um desses blocos.
 
@@ -36,8 +43,28 @@
         "Army"   = [EB], [OF], [BAC], [BPE], [BFE], [CIE], [BIP], [CAAT], [CIGS], [REC MEC], [CYBER], [CM].
         Desligado: mira em todos. Ligado: se você é Civil, só mira no Army; se você é Army, só mira em Civil
         ([CI] e [MF]). Time seu ou do alvo fora das duas listas: ver isValidTarget (seção 4).
+        v1.9.30, SÓ no aimbot (triggerbot e hitbox seguem a regra acima): com o TeamCheck ligado, [MF] Máfia também mira em
+        [CI] Cidadão e [CI] Cidadão também mira em [MF] Máfia, mas somente enquanto o alvo tiver na mão uma das armas
+        permitidas (Aim.isTargetAllowed, seção 6). Se o seu time ou o do alvo não for reconhecido como Máfia/Cidadão, vale a regra acima.
 
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
+        Passe livre (v1.9.43): a porta é Workspace.Map.Doors.PortaVIP (MEDIDO no print do Dex em 08/12/2026: nome com "IP" maiúsculo, ícone de Model).
+        Até a v1.9.42 o caminho dizia "PortaVip" e FindFirstChild diferencia maiúsculas, então a porta provavelmente nunca era achada (causa provável, NÃO confirmada no jogo).
+        NÃO MEDIDO: as peças dentro da PortaVIP e as distâncias (Movement.PassLivre.EngageDistance/ReleaseDistance, estimativas).
+        O console ([Aetheris PASSE LIVRE]) e avisos na tela mostram quando o noclip automático liga e desliga.
+        Auto sair da algema (v1.9.42), MEDIDO no vídeo Roblox_2026-12-08_22-44-30.mp4 (1360x768): o minigame mostra "CLIQUE DENTRO DA ÁREA" e
+        "ACERTE 5 VEZES PARA SE SOLTAR"; o marcador branco (~4 px) fica parado no centro da tela e a faixa verde-clara desliza por baixo dele
+        (vai e volta, ~340 a 480 px/s) e fica mais estreita a cada tentativa (~173, ~145 px). Acerto: faixa e textos ficam verde-puro e ACERTOS sobe;
+        erro: ficam vermelhos, ACERTOS volta a 0 e TENTATIVAS sobe (5 acertos seguidos, no máximo 5 erros). Os contadores são os textos
+        "ACERTOS: 0 / 5" e "TENTATIVAS: 0 / 5". MEDIDO no vídeo Roblox_2026-12-08_23-40-03.mp4: com a v1.9.41 apareceu o aviso "achei o minigame, mas não
+        reconheci a faixa verde e o marcador branco" (a detecção anterior falhou no jogo real; os cliques que subiram os ACERTOS naquele vídeo eram manuais).
+        A v1.9.42 procura a faixa e o marcador perto do texto, na ScreenGui e depois na PlayerGui inteira (cor de fundo, cor de imagem, UIGradient ou nome),
+        usa o centro da trilha quando não há marcador e, se não reconhecer, despeja a hierarquia em AetherisEB_algema_dump.txt e no console.
+        Cada clique é conferido pelos contadores; se 2 cliques seguidos não mudarem nada, troca o método (mouse, toque, botão).
+        NÃO MEDIDO: os nomes e a hierarquia dos elementos na PlayerGui, qual método de clique o jogo aceita, e Escape.Latency/Tolerance contra o jogo real
+        (estimativas; a simulação com a faixa medida acertou em 60, 30 e 20 quadros/s).
+        Remote Algemar (ReplicatedStorage.Remotes.Events.Prison.Algemar, MEDIDO no Explorer): o script só escuta OnClientEvent e imprime os argumentos no console
+        ([Aetheris ALGEMA]); NÃO MEDIDO se o servidor dispara esse evento para você nem com quais argumentos.
         Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
         Shop.open (seção 7c): qual instância abre a loja e o título "LOJA DE ARMAS" como TextLabel (NÃO MEDIDOS),
         detecção do shift lock (MouseBehavior == LockCenter) usada pelo triggerbot,
@@ -70,6 +97,9 @@
         CAUSA PROVÁVEL, NÃO CONFIRMADA NO JOGO: o jogo recusa respostas rápidas demais (e talvez tardias demais); com a
         velocidade 0,2 o atraso era 0,16 / 1,2 = 0,133 s, bem no ponto em que metade das respostas deixou de contar.
         NÃO EXPLICADO: a bolinha do quadro 101 só foi respondida no quadro 113 (~0,4 s); a causa não foi identificada.
+        Hitbox, dano por região: NÃO MEDIDO neste jogo: qual API de raycast a arma usa (o script só trata Raycast e a família
+        FindPartOnRay; Mouse.Target e Touched não), por que a arma parava de atirar ao acertar a peça (CAUSA PROVÁVEL, NÃO CONFIRMADA:
+        o código da arma recebia uma peça que só existe no seu cliente), se o servidor aceita o tiro, e se o executor tem hookmetamethod.
 ]]
 
 -- ═════════════════════ 1. SERVIÇOS E PROTEÇÃO CONTRA CARGA DUPLA ═════════════════════
@@ -99,11 +129,11 @@ if type(Env.AetherisEB) == "table" and type(Env.AetherisEB.Unload) == "function"
     pcall(Env.AetherisEB.Unload)
 end
 
-local HUB_NAME      = "Aetheris EB do Delta PvP"
+local HUB_NAME      = "Aetheris Community / EB do Delta"
 local AIM_BIND_NAME = "AetherisEB_Aimbot"
-local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Info (PC)
+local MenuKey       = Enum.KeyCode.RightShift   -- alterável na aba Home (PC)
 
-local VERSION      = "1.9.29"
+local VERSION      = "1.0 (Beta)"
 
 -- ═════════════════════════════ 2. CONFIGURAÇÃO E PALETA ═════════════════════════════
 
@@ -117,6 +147,7 @@ local Config = {
         Skeleton    = false,
         Name        = false,
         Distance    = false,
+        Team        = false,                   -- v1.9.32: nome do time do jogador (Team.Name) abaixo da caixa
         MaxDistance = 1000,                    -- studs
         -- Caixa 2D projetada na tela, medida em studs a partir do HumanoidRootPart.
         -- Estimativas para avatares R6/R15 padrão; não foram medidas em jogo.
@@ -152,6 +183,7 @@ local Config = {
         Size         = 6,                      -- studs
         Transparency = 0.7,
         Shape        = "Block",                -- "Block" (quadrado) ou "Ball" (bola)
+        DamagePart   = "Body",                 -- "Body": tiro na hitbox conta como no corpo; "Head": conta como na cabeça
     },
     Weapon = {
         NoRecoil     = false,
@@ -218,6 +250,8 @@ local Config = {
     Misc = {
         BoosterFps = false,
         AntiAfk    = false,
+        PassLivre  = false,                    -- v1.9.38: noclip automático ao encostar na PortaVIP e desligado ao passar
+        AutoEscape = false,                    -- v1.9.42: clica sozinho no minigame da algema (confere pelos contadores)
     },
 }
 
@@ -242,7 +276,7 @@ end
 
 -- Cores escolhidas no menu (somente entre BasicColors).
 local Palette = {
-    Esp    = basicColor("Roxo"),        -- box, chams, linhas, esqueleto, nome e distância
+    Esp    = basicColor("Roxo"),        -- box, chams, linhas, esqueleto, nome, distância e time
     Fov    = basicColor("Branco"),
     Hitbox = basicColor("Vermelho"),
     -- Fixas: a barra de vida vai de verde (cheia) a vermelho (vazia); destaque do menu.
@@ -517,6 +551,13 @@ local function createEspEntry()
         TextColor3 = Palette.Esp, TextStrokeTransparency = 0.3, Text = "", ZIndex = 3, Parent = holder,
     })
 
+    -- Time (v1.9.32): Team.Name do jogador, logo abaixo da caixa (e da distância, quando ela está ligada).
+    local teamText = new("TextLabel", {
+        Name = "TeamText", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(200, 14),
+        BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11, TextTruncate = Enum.TextTruncate.AtEnd,
+        TextColor3 = Palette.Esp, TextStrokeTransparency = 0.3, Text = "", ZIndex = 3, Parent = holder,
+    })
+
     -- Linha (tracer): um Frame girado entre a base da tela e os pés do jogador.
     local tracer = new("Frame", {
         Name = "Tracer", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
@@ -537,7 +578,7 @@ local function createEspEntry()
     })
 
     return {
-        holder = holder, nameText = nameText, distText = distText, boxShadow = boxShadow, box = box,
+        holder = holder, nameText = nameText, distText = distText, teamText = teamText, boxShadow = boxShadow, box = box,
         boxStroke = boxStroke, healthBack = healthBack, healthFill = healthFill, healthText = healthText,
         tracer = tracer, skeleton = skeleton, highlight = highlight, character = nil,
     }
@@ -619,6 +660,17 @@ local function updateEspEntry(player, entry, camera)
         entry.distText.Position = UDim2.fromOffset(math.floor(centerX + 0.5), boxTop + boxHeight + 2)
         entry.distText.TextColor3 = Palette.Esp
         entry.distText.Text = string.format("%d studs", math.floor(distance + 0.5))
+    end
+
+    -- ESP Time (v1.9.32): sem time, o texto fica oculto.
+    local teamName = player.Team and player.Team.Name or nil
+    local showTeam = Config.Esp.Team and teamName ~= nil and teamName ~= ""
+    entry.teamText.Visible = showTeam
+    if showTeam then
+        local teamY = boxTop + boxHeight + 2 + (Config.Esp.Distance and 13 or 0)
+        entry.teamText.Position = UDim2.fromOffset(math.floor(centerX + 0.5), teamY)
+        entry.teamText.TextColor3 = Palette.Esp
+        entry.teamText.Text = teamName
     end
 
     -- ESP Vida
@@ -739,16 +791,20 @@ end
 -- A comparação ignora maiúsculas, espaços e símbolos ("AK-47" = "ak47", "REMINGTON 870" = "remington870").
 -- NÃO MEDIDO: o Name real de cada Tool no jogo. Se alguma arma não ativar o aimbot, rode
 -- print(game.Players.LocalPlayer.Character:FindFirstChildOfClass("Tool").Name) com ela equipada e ajuste a lista.
+-- v1.9.30: "DEAGLE DOURADA" é o nome que você informou; o Name real da Tool NÃO foi medido (pode ser outro, ex.: em inglês).
+-- Desde a v1.9.30 esta mesma lista também decide se um alvo Máfia/Cidadão está "armado" (Aim.characterHoldsWeapon).
 Aim.WeaponNames = {
     "AK-47", "FAL", "FAMAS", "G36C", "HK416", "M16", "M4A1", "MP40", "MP5", "P90", "REMINGTON 870", "SKS", "SAIGA-12",
+    "DEAGLE DOURADA",
 }
 Aim.AllowedWeapons = {}
 for _, weaponName in ipairs(Aim.WeaponNames) do
     Aim.AllowedWeapons[(string.lower(weaponName):gsub("[^%w]", ""))] = true
 end
 
-local function hasWeaponInHand()
-    local character = LocalPlayer.Character
+-- v1.9.30: serve para você e para os alvos. A Tool equipada de outro jogador fica no personagem dele em todos os clientes
+-- (comportamento padrão do Roblox; NÃO MEDIDO neste jogo para os alvos).
+function Aim.characterHoldsWeapon(character)
     if not character then
         return false
     end
@@ -756,6 +812,56 @@ local function hasWeaponInHand()
         if child:IsA("Tool") and Aim.AllowedWeapons[(string.lower(child.Name):gsub("[^%w]", ""))] then
             return true
         end
+    end
+    return false
+end
+
+local function hasWeaponInHand()
+    return Aim.characterHoldsWeapon(LocalPlayer.Character)
+end
+
+-- v1.9.30: facção civil do jogador: "Mafia", "Citizen" ou nil. Mesmo critério de Team.Name da seção 4.
+-- NÃO MEDIDO: o Team.Name real da Máfia e do Cidadão (as tags "[mf]"/"máfia"/"mafia" e "[ci]"/"cidadão" vêm do que você informou).
+-- Confirme com print(game.Players.LocalPlayer.Team.Name) em cada time.
+Aim.MafiaTags = { "[mf]", "máfia", "mafia" }
+Aim.CitizenTags = { "[ci]", "cidadão", "cidadao" }
+Aim.FactionCache = setmetatable({}, { __mode = "k" })
+
+function Aim.civilFaction(player)
+    local team = player.Team
+    if not team then
+        return nil
+    end
+    local name = team.Name
+    local cached = Aim.FactionCache[team]
+    if cached and cached.name == name then
+        return cached.faction
+    end
+    local lowered = string.lower(name)
+    local faction = nil
+    if matchesAnyTag(lowered, Aim.MafiaTags) then
+        faction = "Mafia"
+    elseif matchesAnyTag(lowered, Aim.CitizenTags) then
+        faction = "Citizen"
+    end
+    Aim.FactionCache[team] = { name = name, faction = faction }
+    return faction
+end
+
+-- Alvo permitido ao aimbot: a regra do TeamCheck (isValidTarget) mais, com o TeamCheck ligado, a facção civil oposta
+-- (Máfia mira em Cidadão, Cidadão mira em Máfia) somente enquanto o alvo tem uma arma permitida na mão.
+-- Facção sua ou do alvo não reconhecida: nada muda em relação à regra do TeamCheck.
+function Aim.isTargetAllowed(player)
+    if isValidTarget(player, Config.Team.Enabled) then
+        return true
+    end
+    if not Config.Team.Enabled or player == LocalPlayer then
+        return false
+    end
+    local mine = Aim.civilFaction(LocalPlayer)
+    local theirs = Aim.civilFaction(player)
+    if mine and theirs and mine ~= theirs then
+        return Aim.characterHoldsWeapon(player.Character)
     end
     return false
 end
@@ -785,10 +891,14 @@ end
 
 local function findAimTarget(camera, center)
     local bestPart = nil
-    local bestDistance = math.huge   -- distância no mundo (studs) até a câmera
+    local bestDistance = math.huge   -- distância no mundo (studs) até você
+    -- v1.9.33: "mais próximo" é medido a partir do seu personagem (HumanoidRootPart), não da câmera; sem personagem, usa a câmera.
+    local myCharacter = LocalPlayer.Character
+    local myRoot = myCharacter and myCharacter:FindFirstChild("HumanoidRootPart")
+    local distanceOrigin = (myRoot and myRoot:IsA("BasePart")) and myRoot.Position or camera.CFrame.Position
     Aim.refreshWallFilter()
     for _, player in ipairs(Players:GetPlayers()) do
-        if isValidTarget(player, Config.Team.Enabled) and isAimPlayer(player) then
+        if Aim.isTargetAllowed(player) and isAimPlayer(player) then
             local character, _, root = getLiveCharacter(player)
             if character then
                 local part = character:FindFirstChild(Config.Aimbot.TargetPart) or root
@@ -797,7 +907,7 @@ local function findAimTarget(camera, center)
                     if onScreen then
                         local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
                         if screenDistance <= Config.Aimbot.FovRadius then
-                            local worldDistance = (part.Position - camera.CFrame.Position).Magnitude
+                            local worldDistance = (part.Position - distanceOrigin).Magnitude
                             -- Só testa a parede se este alvo for melhor que o atual (poupa raycasts).
                             if worldDistance < bestDistance and not Aim.isBehindWall(camera, part) then
                                 bestPart = part
@@ -976,7 +1086,8 @@ end
 -- esticada nem de paralisia por aumentar peças da física. A peça é local (só você a vê) e tem
 -- CanQuery ligado, então raycasts locais (triggerbot, tiros calculados no cliente) a acertam.
 local Hitbox = {
-    Applied = {},                                      -- [Player] = { part = tronco, hitPart = Part }
+    Applied = {},                                      -- [Player] = { part = tronco, character = Model, hitPart = Part }
+    Redirect = setmetatable({}, { __mode = "k" }),     -- [peça da hitbox] = o mesmo registro de Applied
     LastError = setmetatable({}, { __mode = "k" }),
 }
 
@@ -986,6 +1097,7 @@ local function restoreHitbox(player)
         return
     end
     Hitbox.Applied[player] = nil
+    Hitbox.Redirect[record.hitPart] = nil
     pcall(function() record.hitPart:Destroy() end)
 end
 
@@ -1015,6 +1127,167 @@ local function createHitPart(parent)
     })
 end
 
+-- Dano por região. A peça da hitbox só existe no seu cliente: o servidor e o resto do jogo não a conhecem. Por isso os
+-- raycasts feitos PELO JOGO (os do próprio script ficam de fora) que acertam a peça são devolvidos já apontando para a
+-- peça REAL do mesmo personagem: "Body" = tronco, "Head" = cabeça, com o ponto de impacto levado para dentro dela.
+-- Tiros que acertam o personagem de verdade continuam valendo pela parte que acertaram.
+function Hitbox.damageTarget(record)
+    local character = record.character
+    if not character or not character.Parent then
+        return nil
+    end
+    local target = record.part
+    if Config.Hitbox.DamagePart == "Head" then
+        target = character:FindFirstChild("Head")
+    end
+    if target and target:IsA("BasePart") and target.Parent == character then
+        return target
+    end
+    return nil
+end
+
+function Hitbox.clampToPart(part, position)
+    local cframe = part.CFrame
+    local point = cframe:PointToObjectSpace(position)
+    local half = part.Size * 0.5
+    return cframe:PointToWorldSpace(Vector3.new(
+        math.clamp(point.X, -half.X, half.X),
+        math.clamp(point.Y, -half.Y, half.Y),
+        math.clamp(point.Z, -half.Z, half.Z)))
+end
+
+-- Retorna a peça real e o ponto de impacto ajustado, ou nil se "instance" não for uma peça da hitbox.
+function Hitbox.redirect(instance, position)
+    local record = Hitbox.Redirect[instance]
+    if not record or not Config.Hitbox.Enabled then
+        return nil
+    end
+    local target = Hitbox.damageTarget(record)
+    if not target then
+        return nil
+    end
+    return target, Hitbox.clampToPart(target, position)
+end
+
+Hitbox.Stats = { Redirected = 0, LastLog = 0 }
+
+function Hitbox.noteRedirect(method, target)
+    local stats = Hitbox.Stats
+    stats.Redirected = stats.Redirected + 1
+    local now = os.clock()
+    if now - stats.LastLog >= 2 then
+        stats.LastLog = now
+        print(string.format("[Aetheris HITBOX] tiro na hitbox devolvido ao jogo como %s (%s); total: %d",
+            target.Name, method, stats.Redirected))
+    end
+end
+
+-- "Raycast" devolve um RaycastResult; a família FindPartOnRay devolve (peça, posição, normal, material).
+-- O RaycastResult trocado vira uma tabela com os mesmos campos (Instance, Position, Normal, Material, Distance).
+function Hitbox.rewriteRayResult(method, origin, ...)
+    if method == "Raycast" then
+        local result = ...
+        if result == nil then
+            return nil
+        end
+        local target, position = Hitbox.redirect(result.Instance, result.Position)
+        if not target then
+            return result
+        end
+        Hitbox.noteRedirect(method, target)
+        local distance = result.Distance
+        if typeof(origin) == "Vector3" then
+            distance = (position - origin).Magnitude
+        end
+        return { Instance = target, Position = position, Normal = result.Normal, Material = result.Material, Distance = distance }
+    end
+    local part, position, normal, material = ...
+    if part == nil then
+        return part, position, normal, material
+    end
+    local target, newPosition = Hitbox.redirect(part, position)
+    if not target then
+        return part, position, normal, material
+    end
+    Hitbox.noteRedirect(method, target)
+    return target, newPosition, normal, material
+end
+
+Hitbox.HOOK_KEY = "AetherisEB_HitboxHook"
+Hitbox.RayMethods = { Raycast = true, FindPartOnRay = true, FindPartOnRayWithIgnoreList = true, FindPartOnRayWithWhitelist = true }
+Hitbox.HookStatus = "não instalado"
+Hitbox.State = nil
+
+-- Instala (uma vez por sessão do executor) o hook de __namecall que reescreve os raycasts do jogo. O estado fica em Env:
+-- recarregar o script reaproveita o mesmo hook em vez de empilhar outro. O hook não é removido ao descarregar (outro
+-- hook pode ter sido empilhado em cima); ele fica inerte, repassando tudo ao original (ver Hitbox.detachHook).
+function Hitbox.ensureHook()
+    if Hitbox.State and Hitbox.State.Handler == Hitbox.rewriteRayResult then
+        return
+    end
+    local state = Env[Hitbox.HOOK_KEY]
+    if type(state) ~= "table" then
+        state = { Attempted = false, Installed = false, Active = false }
+        Env[Hitbox.HOOK_KEY] = state
+    end
+    Hitbox.State = state
+    if state.Attempted then
+        state.Handler = state.Installed and Hitbox.rewriteRayResult or nil
+        Hitbox.HookStatus = state.Installed and "ativo" or "indisponível"
+        return
+    end
+    state.Attempted = true
+
+    if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
+        Hitbox.HookStatus = "indisponível"
+        warn("[Aetheris HITBOX] o executor não tem hookmetamethod/getnamecallmethod: não dá para devolver o tiro como cabeça/corpo. "
+            .. "A peça da hitbox fica visível para os raycasts do jogo e a arma pode parar de atirar ao acertá-la.")
+        return
+    end
+    local wrap = type(newcclosure) == "function" and newcclosure or function(fn) return fn end
+    local isOwnCall = type(checkcaller) == "function" and checkcaller or function() return false end
+    local rayMethods = Hitbox.RayMethods
+    local original
+    local ok, err = pcall(function()
+        original = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+            local handler = state.Handler
+            if not handler or not state.Active or self ~= workspace then
+                return original(self, ...)
+            end
+            local method = getnamecallmethod()
+            if not rayMethods[method] or isOwnCall() then
+                return original(self, ...)
+            end
+            local origin = ...
+            local results = table.pack(original(self, ...))
+            local good, r1, r2, r3, r4 = pcall(handler, method, origin, table.unpack(results, 1, results.n))
+            if not good then
+                return table.unpack(results, 1, results.n)
+            end
+            if method == "Raycast" then
+                return r1
+            end
+            return r1, r2, r3, r4
+        end))
+    end)
+    if not ok or type(original) ~= "function" then
+        Hitbox.HookStatus = "falhou"
+        warn("[Aetheris HITBOX] não consegui instalar o hook de raycast: " .. tostring(err))
+        return
+    end
+    state.Installed = true
+    state.Handler = Hitbox.rewriteRayResult
+    Hitbox.HookStatus = "ativo"
+end
+
+function Hitbox.detachHook()
+    local state = Hitbox.State
+    if type(state) == "table" and state.Handler == Hitbox.rewriteRayResult then
+        state.Handler = nil
+        state.Active = false
+    end
+end
+
 local function stepHitboxFor(player)
     local wanted = nil
     if Config.Hitbox.Enabled and isValidTarget(player, Config.Team.Enabled) then
@@ -1037,8 +1310,9 @@ local function stepHitboxFor(player)
     end
 
     if not record then
-        record = { part = wanted, hitPart = createHitPart(wanted.Parent) }
+        record = { part = wanted, character = wanted.Parent, hitPart = createHitPart(wanted.Parent) }
         Hitbox.Applied[player] = record
+        Hitbox.Redirect[record.hitPart] = record
     end
 
     local hitPart = record.hitPart
@@ -1051,6 +1325,12 @@ local function stepHitboxFor(player)
 end
 
 local function stepHitbox()
+    if Config.Hitbox.Enabled then
+        Hitbox.ensureHook()
+    end
+    if Hitbox.State and Hitbox.State.Handler == Hitbox.rewriteRayResult then
+        Hitbox.State.Active = next(Hitbox.Redirect) ~= nil
+    end
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
             -- Um personagem com problema não pode interromper o laço dos outros jogadores.
@@ -1069,6 +1349,12 @@ local function diagnosePlayers()
     print(string.format("[Aetheris DIAG] TeamCheck=%s | meu time: %s | meu lado: %s | parte: tronco%s",
         tostring(Config.Team.Enabled), tostring(LocalPlayer.Team and LocalPlayer.Team.Name),
         tostring(teamSide(LocalPlayer)), ""))
+    local redirectPieces = 0
+    for _ in pairs(Hitbox.Redirect) do
+        redirectPieces = redirectPieces + 1
+    end
+    print(string.format("[Aetheris DIAG] HITBOX dano=%s | hook de raycast: %s | peças da hitbox ativas: %d | tiros devolvidos ao jogo: %d",
+        tostring(Config.Hitbox.DamagePart), tostring(Hitbox.HookStatus), redirectPieces, Hitbox.Stats.Redirected))
     -- Aimbot (v1.9.24): o que decide se ele trava. Rode com a arma equipada, depois de morrer.
     local tools = {}
     local myCharacter = LocalPlayer.Character
@@ -1098,7 +1384,9 @@ local function diagnosePlayers()
                 local _, onScreen = camera:WorldToViewportPoint(aimPart.Position)
                 wallInfo = wallInfo .. " | na tela: " .. tostring(onScreen)
             end
-            print(string.format("[Aetheris DIAG] AIMBOT %s | parede: %s", player.Name, wallInfo))
+            print(string.format("[Aetheris DIAG] AIMBOT %s | parede: %s | facção: %s | arma na mão: %s | alvo do aimbot: %s",
+                player.Name, wallInfo, tostring(Aim.civilFaction(player)), tostring(Aim.characterHoldsWeapon(player.Character)),
+                tostring(Aim.isTargetAllowed(player))))
             local distance = "?"
             if root and camera then
                 distance = tostring(math.floor((root.Position - camera.CFrame.Position).Magnitude + 0.5))
@@ -1946,7 +2234,7 @@ do
 local Schema = {
     { "Esp", "Enabled", "bool" }, { "Esp", "Box", "bool" }, { "Esp", "Health", "bool" },
     { "Esp", "Chams", "bool" }, { "Esp", "Lines", "bool" }, { "Esp", "Skeleton", "bool" },
-    { "Esp", "Name", "bool" }, { "Esp", "Distance", "bool" }, { "Esp", "MaxDistance", "num", 100, 3000 },
+    { "Esp", "Name", "bool" }, { "Esp", "Distance", "bool" }, { "Esp", "Team", "bool" }, { "Esp", "MaxDistance", "num", 100, 3000 },
     { "Team", "Enabled", "bool" },
     { "Aimbot", "Enabled", "bool" }, { "Aimbot", "ShowFov", "bool" }, { "Aimbot", "FovRadius", "num", 20, 600 },
     { "Aimbot", "Smoothing", "num", 0, 0.95 },
@@ -1955,7 +2243,7 @@ local Schema = {
     { "Trigger", "Enabled", "bool" }, { "Trigger", "DelayMs", "num", 1, 200 },
     { "Trigger", "Origin", "enum", { "Mouse", "Center" } },
     { "Hitbox", "Enabled", "bool" }, { "Hitbox", "Size", "num", 2, 15 }, { "Hitbox", "Transparency", "num", 0, 1 },
-    { "Hitbox", "Shape", "enum", { "Block", "Ball" } },
+    { "Hitbox", "Shape", "enum", { "Block", "Ball" } }, { "Hitbox", "DamagePart", "enum", { "Body", "Head" } },
     { "Weapon", "NoRecoil", "bool" }, { "Weapon", "InfiniteAmmo", "bool" }, { "Weapon", "AutoReload", "bool" },
     { "Weapon", "FastReload", "bool" }, { "Weapon", "FastReloadFactor", "num", 2, 10 },
     -- Exercícios: só o tipo e a velocidade são salvos; "Enabled" nunca é restaurado (não inicia sozinho).
@@ -1966,7 +2254,7 @@ local Schema = {
     { "Player", "JumpEnabled", "bool" }, { "Player", "JumpPower", "num", 1, 100 },
     { "Player", "GravityEnabled", "bool" }, { "Player", "Gravity", "num", 0, 100 },
     { "Player", "InfiniteJump", "bool" }, { "Player", "Noclip", "bool" },
-    { "Misc", "BoosterFps", "bool" }, { "Misc", "AntiAfk", "bool" },
+    { "Misc", "BoosterFps", "bool" }, { "Misc", "AntiAfk", "bool" }, { "Misc", "PassLivre", "bool" }, { "Misc", "AutoEscape", "bool" },
 }
 local PALETTE_KEYS = { "Esp", "Fov", "Hitbox" }
 local MAX_CONFIG_BYTES = 65536
@@ -3078,6 +3366,256 @@ local function stepFly(root, humanoid)
     Movement.FlyVelocity.VectorVelocity = direction * Config.Player.FlySpeed
 end
 
+-- Passe livre (v1.9.38): liga o noclip sozinho quando você encosta na PortaVIP e o desliga depois que você passa por ela.
+-- "Encostar": a distância do seu HumanoidRootPart até a superfície da peça mais próxima da porta chega a EngageDistance.
+-- "Passar": você fica do lado oposto ao lado em que estava ao encostar (medido na direção da espessura da porta) e se afasta da porta.
+-- Se você desistir e se afastar sem atravessar, o noclip desliga ao passar de ReleaseDistance.
+-- O noclip manual (aba Player) continua independente: ele nunca é desligado por aqui.
+-- Porta: Workspace.Map.Doors.PortaVIP (MEDIDO no Explorer). NÃO MEDIDO: a classe da PortaVIP, as peças dentro dela e as distâncias
+-- (estimativas NÃO CALIBRADAS). Se o mapa carrega por streaming, a porta só existe no cliente perto dela.
+Movement.PassLivre = {
+    DoorPath = { "Map", "Doors", "PortaVIP" },   -- filhos a partir de workspace
+    EngageDistance = 4,    -- studs do centro do personagem até a superfície da peça mais próxima (v1.9.43: 3 -> 4, margem para velocidade alta; NÃO CALIBRADO)
+    ReleaseDistance = 8,   -- studs; desistiu sem atravessar (v1.9.43: 6 -> 8; NÃO CALIBRADO)
+    RefreshInterval = 0.5, -- segundos entre uma nova leitura da porta
+    MaxParts = 300,
+    RefreshAt = 0, Door = nil, Active = false, StartSide = 0, Crossed = false, Logged = {},
+}
+
+-- Imprime só quando o texto do canal muda.
+function Movement.logPassLivre(channel, text)
+    local P = Movement.PassLivre
+    if P.Logged[channel] ~= text then
+        P.Logged[channel] = text
+        print("[Aetheris PASSE LIVRE] " .. text)
+    end
+end
+
+-- Mostra no console e na tela quando o noclip automático liga ou desliga.
+function Movement.passLivreEvent(text)
+    print("[Aetheris PASSE LIVRE] " .. text)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Passe livre", Text = text, Duration = 2 })
+    end)
+end
+
+-- Imprime as primeiras peças da porta (nome, classe, se colide, tamanho) para conferir o que ela contém.
+function Movement.describePassLivreDoor(instance)
+    local lines, count = {}, 0
+    local list = instance:IsA("BasePart") and { instance } or instance:GetDescendants()
+    for _, descendant in ipairs(list) do
+        if descendant:IsA("BasePart") then
+            count = count + 1
+            if count <= 12 then
+                lines[#lines + 1] = string.format("  %s (%s) colide=%s tamanho=%.1f x %.1f x %.1f", descendant.Name, descendant.ClassName,
+                    tostring(descendant.CanCollide), descendant.Size.X, descendant.Size.Y, descendant.Size.Z)
+            end
+        end
+    end
+    print(string.format("[Aetheris PASSE LIVRE] PortaVIP (%s): %d peça(s). Primeiras:\n%s", instance.ClassName, count, table.concat(lines, "\n")))
+end
+
+-- FindFirstChild diferencia maiúsculas de minúsculas: até a v1.9.42 o caminho dizia "PortaVip" e o jogo tem "PortaVIP" (MEDIDO no Dex),
+-- então a porta nunca era achada. Agora cada nome é procurado exato e, se faltar, sem diferenciar maiúsculas.
+function Movement.findPassLivreDoor()
+    local node = workspace
+    for _, name in ipairs(Movement.PassLivre.DoorPath) do
+        local found = node:FindFirstChild(name)
+        if not found then
+            local wanted = string.lower(name)
+            for _, child in ipairs(node:GetChildren()) do
+                if string.lower(child.Name) == wanted then
+                    found = child
+                    break
+                end
+            end
+        end
+        if not found then
+            return nil
+        end
+        node = found
+    end
+    return node
+end
+
+-- Lê a porta: lista de peças, centro e a direção da espessura (normal; nil se a caixa não tiver um eixo vertical e dois horizontais claros).
+function Movement.measurePassLivreDoor(door)
+    local P = Movement.PassLivre
+    local parts, cframe, size = {}, nil, nil
+    if door:IsA("Model") then
+        cframe, size = door:GetBoundingBox()
+        for _, descendant in ipairs(door:GetDescendants()) do
+            if descendant:IsA("BasePart") then
+                parts[#parts + 1] = descendant
+                if #parts >= P.MaxParts then
+                    break
+                end
+            end
+        end
+    elseif door:IsA("BasePart") then
+        cframe, size = door.CFrame, door.Size
+        parts[1] = door
+    else
+        return nil
+    end
+    if #parts == 0 then
+        return nil
+    end
+    local axes = { { cframe.RightVector, size.X }, { cframe.UpVector, size.Y }, { cframe.LookVector, size.Z } }
+    local vertical, horizontal = nil, {}
+    for _, axis in ipairs(axes) do
+        if math.abs(axis[1].Y) > 0.7 then
+            vertical = axis
+        else
+            horizontal[#horizontal + 1] = axis
+        end
+    end
+    local normal = nil
+    if vertical and #horizontal == 2 then
+        local thin = horizontal[1]
+        if horizontal[2][2] < thin[2] then
+            thin = horizontal[2]
+        end
+        normal = Vector3.new(thin[1].X, 0, thin[1].Z).Unit
+    end
+    return { parts = parts, center = cframe.Position, normal = normal, className = door.ClassName }
+end
+
+-- Menor distância de um ponto até a superfície das peças da porta (0 se estiver dentro de alguma).
+function Movement.passLivreDistance(door, point)
+    local best = math.huge
+    for _, part in ipairs(door.parts) do
+        if part.Parent then
+            local localPoint = part.CFrame:PointToObjectSpace(point)
+            local half = part.Size / 2
+            local gap = Vector3.new(
+                math.max(math.abs(localPoint.X) - half.X, 0),
+                math.max(math.abs(localPoint.Y) - half.Y, 0),
+                math.max(math.abs(localPoint.Z) - half.Z, 0)
+            )
+            if gap.Magnitude < best then
+                best = gap.Magnitude
+            end
+        end
+    end
+    return best
+end
+
+-- Liga ou desliga o recurso; ao ligar, a porta é lida de novo na próxima passada.
+function Movement.setPassLivre(enabled)
+    local P = Movement.PassLivre
+    Config.Misc.PassLivre = enabled
+    P.RefreshAt = 0
+    P.Door = nil
+    P.Active = false
+    P.Logged = {}
+end
+
+function Movement.sideOf(value)
+    if math.abs(value) <= 0.5 then
+        return 0
+    end
+    return value > 0 and 1 or -1
+end
+
+-- true enquanto o noclip automático da porta deve estar ligado (e o Passe livre está ligado).
+function Movement.passLivreInside()
+    local P = Movement.PassLivre
+    if not Config.Misc.PassLivre then
+        P.Active = false
+        return false
+    end
+    local _, _, root = getLiveCharacter(LocalPlayer)
+    if not root then
+        P.Active = false
+        return false
+    end
+    local now = os.clock()
+    if now >= P.RefreshAt then
+        P.RefreshAt = now + P.RefreshInterval
+        local instance = Movement.findPassLivreDoor()
+        P.Door = instance and Movement.measurePassLivreDoor(instance) or nil
+        if not instance then
+            Movement.logPassLivre("porta", "workspace.Map.Doors.PortaVIP não existe agora (longe demais, streaming ou nome diferente).")
+        elseif not P.Door then
+            Movement.logPassLivre("porta", "PortaVIP achada (" .. instance.ClassName .. "), mas sem peças que eu saiba medir.")
+        else
+            local text = string.format("PortaVIP achada (%s), %d peça(s), direção da espessura %s.", P.Door.className, #P.Door.parts, P.Door.normal and "medida" or "NÃO medida")
+            if P.Logged.porta ~= text then
+                Movement.describePassLivreDoor(instance)
+            end
+            Movement.logPassLivre("porta", text)
+        end
+    end
+    local door = P.Door
+    if not door then
+        P.Active = false
+        return false
+    end
+    local position = root.Position
+    local distance = Movement.passLivreDistance(door, position)
+    local side = door.normal and Movement.sideOf((position - door.center):Dot(door.normal)) or 0
+    if not P.Active then
+        if distance <= P.EngageDistance then
+            P.Active, P.Crossed, P.StartSide = true, false, side
+            Movement.passLivreEvent(string.format("encostou na porta (%.1f studs): noclip ligado.", distance))
+        end
+    else
+        if P.StartSide == 0 then
+            P.StartSide = side
+        elseif not P.Crossed and side == -P.StartSide then
+            P.Crossed = true
+        end
+        if P.Crossed and distance > P.EngageDistance then
+            P.Active = false
+            Movement.passLivreEvent("passou pela porta: noclip desligado.")
+        elseif distance > P.ReleaseDistance then
+            P.Active = false
+            Movement.passLivreEvent("afastou da porta sem passar: noclip desligado.")
+        end
+    end
+    return P.Active
+end
+
+-- Um erro dentro do Passe livre não pode derrubar o noclip: é impresso uma vez e a porta é ignorada naquele quadro.
+function Movement.passLivreSafe()
+    local ok, result = pcall(Movement.passLivreInside)
+    if not ok then
+        Movement.logPassLivre("erro", "erro no Passe livre: " .. tostring(result))
+        return false
+    end
+    return result
+end
+
+-- Relatório do Passe livre para o botão "Diagnóstico" (aba Extras): estado do recurso, da porta e do seu personagem agora.
+function Movement.diagnosePassLivre()
+    local P = Movement.PassLivre
+    local lines = { string.format("PASSE LIVRE: %s | noclip manual: %s", Config.Misc.PassLivre and "ligado" or "DESLIGADO", Config.Player.Noclip and "ligado" or "desligado") }
+    local character, _, root = getLiveCharacter(LocalPlayer)
+    local instance = Movement.findPassLivreDoor()
+    if not instance then
+        lines[#lines + 1] = "porta: workspace.Map.Doors.PortaVIP NÃO existe agora (longe demais, streaming ou nome diferente)."
+    else
+        local door = Movement.measurePassLivreDoor(instance)
+        if not door then
+            lines[#lines + 1] = "porta: achada (" .. instance.ClassName .. "), mas sem peças que eu saiba medir."
+        else
+            local distance = root and Movement.passLivreDistance(door, root.Position)
+            lines[#lines + 1] = string.format("porta: %s com %d peça(s); distância até você: %s studs", instance.ClassName, #door.parts, distance and string.format("%.1f", distance) or "sem personagem")
+        end
+    end
+    local colliding = 0
+    if character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                colliding = colliding + 1
+            end
+        end
+    end
+    lines[#lines + 1] = string.format("noclip automático ativo agora: %s | peças suas que ainda colidem: %s (0 = noclip aplicado)", tostring(P.Active), character and tostring(colliding) or "sem personagem")
+    return table.concat(lines, "\n")
+end
+
 local function restoreNoclip()
     for part, original in pairs(Movement.NoclipOriginals) do
         if part.Parent then
@@ -3088,7 +3626,7 @@ local function restoreNoclip()
 end
 
 local function stepNoclip()
-    if not Config.Player.Noclip then
+    if not (Config.Player.Noclip or Movement.passLivreSafe()) then
         if next(Movement.NoclipOriginals) ~= nil then
             restoreNoclip()
         end
@@ -3169,6 +3707,7 @@ local function unload()
     releaseTrigger()
     restoreWeapons()
     restoreAllHitboxes()
+    Hitbox.detachHook()
     restoreMovement()
     setAntiAfk(false)
     setBooster(false)
@@ -3191,17 +3730,23 @@ Persist.LoadStartup()
 -- ═══════════════════════════════ 10. INTERFACE (HUB) ═══════════════════════════════
 
 local Theme = {
-    Background = Color3.fromRGB(14, 14, 20),
-    Panel      = Color3.fromRGB(21, 21, 30),
-    Element    = Color3.fromRGB(31, 31, 44),
-    ElementHi  = Color3.fromRGB(44, 44, 60),
-    Text       = Color3.fromRGB(236, 236, 246),
-    SubText    = Color3.fromRGB(150, 150, 172),
-    Stroke     = Color3.fromRGB(54, 54, 74),
-    Danger     = Color3.fromRGB(220, 70, 80),
+    Background = Color3.fromRGB(11, 10, 19),
+    Panel      = Color3.fromRGB(17, 15, 29),
+    Element    = Color3.fromRGB(26, 24, 42),
+    ElementHi  = Color3.fromRGB(42, 38, 66),
+    Text       = Color3.fromRGB(240, 238, 252),
+    SubText    = Color3.fromRGB(150, 146, 184),
+    Stroke     = Color3.fromRGB(58, 52, 96),
+    Danger     = Color3.fromRGB(235, 64, 96),
 }
 local FontBold   = Enum.Font.GothamBold
 local FontMedium = Enum.Font.GothamMedium
+
+-- Efeitos visuais (v1.9.44). Só aparência: tween, hover, brilho. As funções são definidas mais abaixo,
+-- depois de addCorner e onAccent; makeRow e os componentes só as chamam em tempo de execução.
+local Fx = {}
+local FX_NEON_CYAN    = Color3.fromRGB(0, 229, 255)
+local FX_NEON_MAGENTA = Color3.fromRGB(255, 60, 172)
 
 -- Controles registram aqui uma função que relê o valor de Config (usada ao carregar uma configuração).
 local UiSync = {}
@@ -3244,16 +3789,40 @@ end
 
 local function makeRow(page, height)
     local row = new("Frame", {
-        Size = UDim2.new(1, 0, 0, height), BackgroundColor3 = Theme.Element,
+        Size = UDim2.new(1, 0, 0, height), BackgroundColor3 = Theme.Element, BackgroundTransparency = 0.1,
         BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
     })
     addCorner(row, 8)
+    Fx.skin(row)
+    Fx.hover(row, 8)
     return row
 end
 
 -- Arrasto por mouse ou toque. Retorna uma função que diz se o último gesto foi um arrasto.
+-- O alvo nunca sai da tela: a posição é limitada pelas bordas do pai (a tela inteira) e é reajustada se a tela mudar de tamanho.
 local function makeDraggable(handle, target)
     local dragging, dragStart, startPosition, moved = false, nil, nil, false
+
+    local function clampAxis(scale, offset, parentLength, length, anchor)
+        local left = scale * parentLength + offset - anchor * length
+        left = math.clamp(left, 0, math.max(0, parentLength - length))
+        return left + anchor * length - scale * parentLength
+    end
+    local function clampedPosition(position)
+        local parent = target.Parent
+        if not parent or not parent:IsA("GuiBase2d") then
+            return position
+        end
+        local parentSize, size, anchor = parent.AbsoluteSize, target.AbsoluteSize, target.AnchorPoint
+        if parentSize.X <= 0 or parentSize.Y <= 0 then
+            return position
+        end
+        return UDim2.new(
+            position.X.Scale, clampAxis(position.X.Scale, position.X.Offset, parentSize.X, size.X, anchor.X),
+            position.Y.Scale, clampAxis(position.Y.Scale, position.Y.Offset, parentSize.Y, size.Y, anchor.Y)
+        )
+    end
+
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
@@ -3270,10 +3839,10 @@ local function makeDraggable(handle, target)
             if delta.Magnitude > 5 then
                 moved = true
             end
-            target.Position = UDim2.new(
+            target.Position = clampedPosition(UDim2.new(
                 startPosition.X.Scale, startPosition.X.Offset + delta.X,
                 startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-            )
+            ))
         end
     end))
     track(UserInputService.InputEnded:Connect(function(input)
@@ -3282,6 +3851,11 @@ local function makeDraggable(handle, target)
             dragging = false
         end
     end))
+    if target.Parent then
+        track(target.Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            target.Position = clampedPosition(target.Position)
+        end))
+    end
     return function()
         return moved
     end
@@ -3294,13 +3868,16 @@ local windowWidth  = math.max(300, math.min(560, viewport.X - 24))
 local windowHeight = math.max(260, math.min(360, viewport.Y - 24))
 local TOPBAR_HEIGHT, SIDEBAR_WIDTH = 44, 112
 
+-- O fundo vem do UIGradient (cor do Frame em branco, o gradiente multiplica): degradê vertical roxo-escuro.
 Main = new("Frame", {
     Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(windowWidth, windowHeight), BackgroundColor3 = Theme.Background,
+    Size = UDim2.fromOffset(windowWidth, windowHeight), BackgroundColor3 = Color3.new(1, 1, 1),
     BorderSizePixel = 0, Active = true, Parent = MenuGui,
 })
-addCorner(Main, 12)
-new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Main })
+addCorner(Main, 14)
+new("UIGradient", {
+    Color = ColorSequence.new(Theme.Background, Color3.fromRGB(21, 13, 36)), Rotation = 90, Parent = Main,
+})
 
 local Topbar = new("Frame", {
     Name = "Topbar", Size = UDim2.new(1, 0, 0, TOPBAR_HEIGHT),
@@ -3308,22 +3885,22 @@ local Topbar = new("Frame", {
 })
 local TitleDot = new("Frame", {
     AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0),
-    Size = UDim2.fromOffset(10, 10), BorderSizePixel = 0, Parent = Topbar,
+    Size = UDim2.fromOffset(10, 10), BorderSizePixel = 0, ZIndex = 3, Parent = Topbar,
 })
 addCorner(TitleDot, 5)
 local Title = makeLabel(Topbar, "", {
-    Position = UDim2.new(0, 32, 0, 0), Size = UDim2.new(1, -44, 1, 0),
-    Font = FontBold, TextSize = 15, RichText = true,
+    Position = UDim2.new(0, 32, 0, 0), Size = UDim2.new(1, -84, 1, 0),
+    Font = FontBold, TextSize = 15, RichText = true, ZIndex = 3,
 })
 local AccentLine = new("Frame", {
     Position = UDim2.new(0, 0, 0, TOPBAR_HEIGHT - 1), Size = UDim2.new(1, 0, 0, 2),
-    BorderSizePixel = 0, Parent = Main,
+    BorderSizePixel = 0, ZIndex = 3, Parent = Main,
 })
 onAccent(function()
     TitleDot.BackgroundColor3 = Palette.Accent
     AccentLine.BackgroundColor3 = Palette.Accent
-    Title.Text = '<font color="#EDEDF7">Aetheris EB</font> <font color="'
-        .. toHex(Palette.Accent) .. '">do Delta PvP</font>'
+    Title.Text = '<font color="#EDEDF7">Aetheris Community</font> <font color="'
+        .. toHex(Palette.Accent) .. '">/ EB do Delta</font>'
 end)
 makeDraggable(Topbar, Main)
 
@@ -3344,6 +3921,1035 @@ local Content = new("Frame", {
     BackgroundTransparency = 1, Parent = Main,
 })
 
+-- Efeitos da janela (v1.9.44) ----------------------------------------------------------
+do
+    function Fx.tween(object, seconds, props, style, direction)
+        local tw = TweenService:Create(object,
+            TweenInfo.new(seconds, style or Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out), props)
+        tw:Play()
+        return tw
+    end
+
+    -- Animação infinita (repete para sempre; reverses = vai e volta).
+    function Fx.loop(object, seconds, props, style, reverses)
+        local tw = TweenService:Create(object,
+            TweenInfo.new(seconds, style or Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, reverses == true), props)
+        tw:Play()
+        return tw
+    end
+
+    function Fx.borderColors()
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Palette.Accent),
+            ColorSequenceKeypoint.new(0.35, FX_NEON_CYAN),
+            ColorSequenceKeypoint.new(0.7, FX_NEON_MAGENTA),
+            ColorSequenceKeypoint.new(1, Palette.Accent),
+        })
+    end
+
+    -- Contorno fino nas linhas.
+    function Fx.skin(frame)
+        new("UIStroke", {
+            Color = Theme.Stroke, Transparency = 0.5, Thickness = 1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = frame,
+        })
+    end
+
+    -- Brilho branco + listra de destaque que cresce ao passar o mouse. Não mexe no BackgroundColor3 do alvo.
+    -- Não usar em Frames que tenham UIListLayout dentro (os filhos entrariam na lista).
+    function Fx.hover(target, radius)
+        local shine = new("Frame", {
+            Name = "Hover", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = target,
+        })
+        addCorner(shine, radius)
+        local edge = new("Frame", {
+            Name = "Edge", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.new(0, 3, 0, 0), BorderSizePixel = 0, ZIndex = 2, Parent = target,
+        })
+        addCorner(edge, 2)
+        onAccent(function() edge.BackgroundColor3 = Palette.Accent end)
+        target.MouseEnter:Connect(function()
+            Fx.tween(shine, 0.15, { BackgroundTransparency = 0.94 })
+            Fx.tween(edge, 0.2, { Size = UDim2.new(0, 3, 0.55, 0) })
+        end)
+        target.MouseLeave:Connect(function()
+            Fx.tween(shine, 0.25, { BackgroundTransparency = 1 })
+            Fx.tween(edge, 0.2, { Size = UDim2.new(0, 3, 0, 0) })
+        end)
+    end
+
+    -- Botão: brilho ao passar o mouse, flash ao pressionar e uma varredura de luz ao clicar.
+    function Fx.press(button, radius)
+        local shine = new("Frame", {
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+            BackgroundTransparency = 1, BorderSizePixel = 0, Parent = button,
+        })
+        addCorner(shine, radius)
+        local sweep = new("Frame", {
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+            BorderSizePixel = 0, Visible = false, Parent = button,
+        })
+        addCorner(sweep, radius)
+        local gradient = new("UIGradient", {
+            Rotation = 20, Offset = Vector2.new(-1, 0),
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.42, 1),
+                NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(0.58, 1),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+            Parent = sweep,
+        })
+        local ripples = new("Frame", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
+            Parent = button,
+        })
+        addCorner(ripples, radius)
+        local token = 0
+        button.MouseEnter:Connect(function() Fx.tween(shine, 0.15, { BackgroundTransparency = 0.9 }) end)
+        button.MouseLeave:Connect(function() Fx.tween(shine, 0.25, { BackgroundTransparency = 1 }) end)
+        button.MouseButton1Down:Connect(function() Fx.tween(shine, 0.06, { BackgroundTransparency = 0.72 }) end)
+        button.MouseButton1Up:Connect(function() Fx.tween(shine, 0.25, { BackgroundTransparency = 0.9 }) end)
+        button.Activated:Connect(function()
+            local wave = new("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 8),
+                BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.6, BorderSizePixel = 0, Parent = ripples,
+            })
+            new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = wave })
+            local reach = math.max(button.AbsoluteSize.X, 60) * 1.3
+            Fx.tween(wave, 0.5, { Size = UDim2.fromOffset(reach, reach), BackgroundTransparency = 1 })
+            task.delay(0.55, function() wave:Destroy() end)
+            token = token + 1
+            local mine = token
+            gradient.Offset = Vector2.new(-1, 0)
+            sweep.Visible = true
+            Fx.tween(gradient, 0.5, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+            task.delay(0.55, function()
+                if mine == token then
+                    sweep.Visible = false
+                end
+            end)
+        end)
+    end
+
+    local flash = new("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ZIndex = 20, Parent = Content,
+    })
+
+    -- Anel que se expande a partir do alvo (usado ao ligar um toggle).
+    function Fx.burst(target)
+        local ring = new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(16, 10),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 5, Parent = target,
+        })
+        new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+        local stroke = new("UIStroke", {
+            Color = Palette.Accent, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = ring,
+        })
+        Fx.tween(ring, 0.5, { Size = UDim2.fromOffset(78, 46) })
+        Fx.tween(stroke, 0.5, { Transparency = 1 })
+        task.delay(0.55, function() ring:Destroy() end)
+    end
+
+    -- Entrada de uma aba: flash, tremida de glitch, a página desliza e as linhas aparecem em cascata (só as 14 primeiras).
+    function Fx.pageIn(page)
+        flash.BackgroundTransparency = 0.88
+        Fx.tween(flash, 0.3, { BackgroundTransparency = 1 })
+        page.Position = UDim2.fromOffset(20, 0)
+        task.spawn(function()
+            for _ = 1, 4 do
+                page.Position = UDim2.fromOffset(math.random(-8, 8), math.random(-2, 2))
+                task.wait(0.025)
+            end
+            page.Position = UDim2.fromOffset(20, 0)
+            Fx.tween(page, 0.32, { Position = UDim2.fromOffset(0, 0) })
+        end)
+        local index = 0
+        for _, child in ipairs(page:GetChildren()) do
+            if child:IsA("Frame") then
+                local base = child:GetAttribute("FxBase")
+                if base == nil and child.BackgroundTransparency < 0.5 then
+                    base = child.BackgroundTransparency
+                    child:SetAttribute("FxBase", base)
+                end
+                if base ~= nil then
+                    index = index + 1
+                    if index <= 14 then
+                        child.BackgroundTransparency = 1
+                        task.delay(0.03 * index, function()
+                            if child.Parent then
+                                Fx.tween(child, 0.3, { BackgroundTransparency = base })
+                            end
+                        end)
+                    else
+                        child.BackgroundTransparency = base
+                    end
+                end
+            end
+        end
+    end
+
+    local PLAIN_TITLE = "Aetheris Community / EB do Delta"
+    local TITLE_LENGTH = utf8.len(PLAIN_TITLE)
+
+    -- Borda em gradiente giratório.
+    local borderStroke = new("UIStroke", {
+        Color = Color3.new(1, 1, 1), Thickness = 1.6, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = Main,
+    })
+    local borderGradient = new("UIGradient", { Parent = borderStroke })
+    onAccent(function() borderGradient.Color = Fx.borderColors() end)
+    Fx.loop(borderGradient, 5, { Rotation = 360 })
+    Fx.loop(borderStroke, 1.4, { Thickness = 3 }, Enum.EasingStyle.Sine, true)
+
+    -- Linha de destaque com brilho correndo.
+    local shimmer = new("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.82), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 0.82),
+        }),
+        Offset = Vector2.new(-1, 0), Parent = AccentLine,
+    })
+    Fx.loop(shimmer, 1.7, { Offset = Vector2.new(1, 0) })
+
+    -- Ponto do título com onda que se expande.
+    local ping = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 19, 0.5, 0), Size = UDim2.fromOffset(10, 10),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2, Parent = Topbar,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ping })
+    local pingStroke = new("UIStroke", {
+        Thickness = 1.5, Transparency = 0.15, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = ping,
+    })
+    onAccent(function() pingStroke.Color = Palette.Accent end)
+    Fx.loop(ping, 1.8, { Size = UDim2.fromOffset(32, 32) }, Enum.EasingStyle.Quad)
+    Fx.loop(pingStroke, 1.8, { Transparency = 1 }, Enum.EasingStyle.Quad)
+
+    -- Título com glitch (cópias ciano e magenta deslocadas por alguns quadros, de tempos em tempos).
+    local function makeGhost(color)
+        return makeLabel(Topbar, PLAIN_TITLE, {
+            Position = Title.Position, Size = Title.Size, Font = FontBold, TextSize = 15,
+            TextColor3 = color, TextTransparency = 1, ZIndex = 2,
+        })
+    end
+    local ghostA, ghostB = makeGhost(FX_NEON_CYAN), makeGhost(FX_NEON_MAGENTA)
+    task.spawn(function()
+        while not Unloaded do
+            task.wait(4 + math.random() * 5)
+            if Unloaded then
+                return
+            end
+            if Main.Visible then
+                pcall(function()
+                    for _ = 1, 6 do
+                        local dx = math.random(-3, 3)
+                        ghostA.Position = UDim2.new(0, 32 + dx, 0, math.random(-1, 1))
+                        ghostB.Position = UDim2.new(0, 32 - dx, 0, math.random(-1, 1))
+                        ghostA.TextTransparency = 0.4
+                        ghostB.TextTransparency = 0.4
+                        task.wait(0.04)
+                    end
+                    ghostA.TextTransparency, ghostB.TextTransparency = 1, 1
+                    ghostA.Position, ghostB.Position = Title.Position, Title.Position
+                end)
+            end
+        end
+    end)
+
+    -- Varredura de luz que desce pela janela ao abrir.
+    local scan = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, Visible = false, ZIndex = 30, Parent = Main,
+    })
+    new("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1),
+        }),
+        Parent = scan,
+    })
+    onAccent(function() scan.BackgroundColor3 = Palette.Accent:Lerp(Color3.new(1, 1, 1), 0.5) end)
+
+    local mainScale = new("UIScale", { Scale = 1, Parent = Main })
+    local introToken = 0
+    function Fx.playIntro()
+        introToken = introToken + 1
+        local mine = introToken
+        mainScale.Scale = 0.88
+        Fx.tween(mainScale, 0.38, { Scale = 1 }, Enum.EasingStyle.Back)
+        scan.Position = UDim2.fromScale(0, 0)
+        scan.Visible = true
+        Fx.tween(scan, 0.55, { Position = UDim2.fromScale(0, 1) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.delay(0.6, function()
+            if mine == introToken then
+                scan.Visible = false
+            end
+        end)
+        task.spawn(function()
+            for count = 0, TITLE_LENGTH do
+                if mine ~= introToken or Unloaded then
+                    return
+                end
+                Title.MaxVisibleGraphemes = count
+                task.wait(0.018)
+            end
+            Title.MaxVisibleGraphemes = -1
+        end)
+    end
+
+    -- Partículas subindo atrás do conteúdo (só animam com o menu aberto).
+    local particles = new("Frame", {
+        Name = "Particles", Size = UDim2.new(1, -8, 1, -8), BackgroundTransparency = 1,
+        ClipsDescendants = true, ZIndex = 0, Parent = Content,
+    })
+    local dots = {}
+    for index = 1, 22 do
+        local size = math.random(2, 5)
+        local dot = new("Frame", {
+            Size = UDim2.fromOffset(size, size), BackgroundTransparency = 0.7 + math.random() * 0.2,
+            BorderSizePixel = 0, Position = UDim2.fromScale(math.random(), 1.05), Parent = particles,
+        })
+        if index % 3 ~= 0 then
+            new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+        else
+            Fx.loop(dot, 2 + math.random() * 3, { Rotation = 360 })
+        end
+        dots[index] = dot
+        task.spawn(function()
+            task.wait(math.random() * 6)
+            while not Unloaded and dot:IsDescendantOf(game) do
+                if Main.Visible then
+                    local life = 7 + math.random() * 8
+                    dot.Position = UDim2.fromScale(math.random(), 1.05)
+                    Fx.tween(dot, life, { Position = UDim2.fromScale(dot.Position.X.Scale, -0.08) }, Enum.EasingStyle.Linear)
+                    task.wait(life)
+                else
+                    task.wait(0.5)
+                end
+            end
+        end)
+    end
+    onAccent(function()
+        for _, dot in ipairs(dots) do
+            dot.BackgroundColor3 = Palette.Accent
+        end
+    end)
+
+    -- Linha neon na borda da barra lateral com um cometa correndo.
+    local edgeLine = new("Frame", {
+        Position = UDim2.fromOffset(SIDEBAR_WIDTH - 1, TOPBAR_HEIGHT + 8), Size = UDim2.new(0, 2, 1, -(TOPBAR_HEIGHT + 16)),
+        BackgroundTransparency = 0.75, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 4, Parent = Main,
+    })
+    local comet = new("Frame", {
+        Position = UDim2.fromScale(0, -0.3), Size = UDim2.new(1, 0, 0.3, 0), BorderSizePixel = 0, ZIndex = 5,
+        Parent = edgeLine,
+    })
+    new("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.8, 0.1), NumberSequenceKeypoint.new(1, 0),
+        }),
+        Parent = comet,
+    })
+    onAccent(function()
+        edgeLine.BackgroundColor3 = Palette.Accent
+        comet.BackgroundColor3 = Palette.Accent:Lerp(Color3.new(1, 1, 1), 0.4)
+    end)
+    Fx.loop(comet, 2.2, { Position = UDim2.fromScale(0, 1) })
+
+    -- Banda de luz fraca descendo pela janela o tempo todo (efeito de monitor).
+    local bandHolder = new("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
+        ZIndex = 25, Parent = Main,
+    })
+    local band = new("Frame", {
+        Position = UDim2.fromScale(0, -0.2), Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0, Parent = bandHolder,
+    })
+    new("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.95), NumberSequenceKeypoint.new(1, 1),
+        }),
+        Parent = band,
+    })
+    Fx.loop(band, 3.6, { Position = UDim2.fromScale(0, 1.1) })
+
+    -- Tela de carregamento (só na primeira vez que o menu aparece): anel orbital com a porcentagem no centro,
+    -- título e barra de 0 a 100%. É só animação de entrada (não mede carregamento real). Os giros e a barra rodam
+    -- por tween (motor do Roblox), o texto só é atualizado quando o número muda, e a tela é destruída ao terminar.
+    -- Fica em um bloco próprio para não gastar variáveis locais do chunk (limite de 200 do Luau).
+    do
+        local boot = new("CanvasGroup", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+            Active = true, Visible = false, GroupTransparency = 1, ZIndex = 40, Parent = Main,
+        })
+        addCorner(boot, 14)
+        -- O degradê de fundo fica em um quadro próprio: um UIGradient direto no CanvasGroup escurecia tudo dentro dele
+        -- (logo, textos e barra ficavam quase pretos).
+        new("UIGradient", {
+            Color = ColorSequence.new(Color3.fromRGB(7, 6, 14), Color3.fromRGB(21, 11, 38)), Rotation = 90,
+            Parent = new("Frame", {
+                Name = "Background", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+                BorderSizePixel = 0, ZIndex = 40, Parent = boot,
+            }),
+        })
+
+        local holder = new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.31), Size = UDim2.fromOffset(120, 120),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 41, Parent = boot,
+        })
+        local holderScale = new("UIScale", { Parent = holder })
+
+        local function makeRing(size, thickness, transparency)
+            local frame = new("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, BorderSizePixel = 0,
+                ZIndex = 41, Parent = holder,
+            })
+            new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = frame })
+            return new("UIStroke", {
+                Color = Color3.new(1, 1, 1), Thickness = thickness, Transparency = transparency,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = frame,
+            })
+        end
+        local trackStroke = makeRing(84, 3, 0.1)
+        trackStroke.Color = Theme.ElementHi
+        local arcGradient = new("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.25),
+                NumberSequenceKeypoint.new(0.31, 1), NumberSequenceKeypoint.new(1, 1),
+            }),
+            Parent = makeRing(84, 4, 0),
+        })
+        local outerGradient = new("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.18, 1),
+                NumberSequenceKeypoint.new(0.5, 1), NumberSequenceKeypoint.new(0.68, 0.2),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+            Parent = makeRing(112, 1.5, 0.35),
+        })
+        onAccent(function()
+            arcGradient.Color = ColorSequence.new(Palette.Accent, FX_NEON_CYAN)
+            outerGradient.Color = ColorSequence.new(FX_NEON_MAGENTA, Palette.Accent)
+        end)
+        Fx.loop(arcGradient, 1.1, { Rotation = 360 })
+        Fx.loop(outerGradient, 2.8, { Rotation = -360 })
+
+        local percent = makeLabel(holder, "0%", {
+            Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Font = FontBold,
+            TextSize = 20, ZIndex = 42,
+        })
+        makeLabel(boot, "A E T H E R I S", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.new(1, -30, 0, 28),
+            TextXAlignment = Enum.TextXAlignment.Center, Font = FontBold, TextSize = 22, ZIndex = 41,
+        })
+        local subtitle = makeLabel(boot, "C O M M U N I T Y", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.69), Size = UDim2.new(1, -30, 0, 16),
+            TextXAlignment = Enum.TextXAlignment.Center, Font = FontBold, TextSize = 11, ZIndex = 41,
+        })
+        onAccent(function() subtitle.TextColor3 = Palette.Accent end)
+
+        local track = new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.8), Size = UDim2.new(0.56, 0, 0, 4),
+            BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, ZIndex = 41, Parent = boot,
+        })
+        new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track })
+        local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, ZIndex = 42, Parent = track })
+        new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
+        new("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(190, 190, 190), Color3.new(1, 1, 1)), Parent = fill })
+        local fillGlow = new("UIStroke", {
+            Thickness = 2, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = fill,
+        })
+        onAccent(function()
+            fill.BackgroundColor3 = Palette.Accent
+            fillGlow.Color = Palette.Accent
+        end)
+        local status = makeLabel(boot, "preparando", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.88), Size = UDim2.new(1, -30, 0, 16),
+            TextXAlignment = Enum.TextXAlignment.Center, TextSize = 11, TextColor3 = Theme.SubText, ZIndex = 41,
+        })
+
+        local function stageText(value)
+            if value < 35 then
+                return "preparando"
+            elseif value < 70 then
+                return "montando a interface"
+            elseif value < 100 then
+                return "quase pronto"
+            end
+            return "pronto"
+        end
+
+        -- Logo da tela de carregamento: PNG 192x192 (fundo transparente) embutido em base64. Vira arquivo do executor
+        -- (writefile) e é exibido com getcustomasset. Se o executor não oferecer essas funções, ou algo falhar,
+        -- a tela mantém o anel com a porcentagem no centro, como antes. (Campos de Fx: sem novas locais no chunk.)
+        Fx.LogoBase64 = [=[
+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
+]=]
+        function Fx.decodeBase64(text)
+            local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            local lookup = {}
+            for index = 1, 64 do
+                lookup[string.byte(alphabet, index)] = index - 1
+            end
+            local out, count, buffer, bits = {}, 0, 0, 0
+            for index = 1, #text do
+                local value = lookup[string.byte(text, index)]
+                if value then
+                    buffer = buffer * 64 + value
+                    bits = bits + 6
+                    if bits >= 8 then
+                        bits = bits - 8
+                        local unit = 2 ^ bits
+                        local byte = math.floor(buffer / unit)
+                        buffer = buffer - byte * unit
+                        count = count + 1
+                        out[count] = string.char(byte)
+                    end
+                end
+            end
+            return table.concat(out)
+        end
+        -- Devolve o asset (rbxasset://...) do logo, ou nil se não for possível criar.
+        function Fx.logoAsset()
+            if Fx.LogoAssetId then
+                return Fx.LogoAssetId
+            end
+            local getAsset = getcustomasset or getsynasset
+            if type(getAsset) ~= "function" or type(writefile) ~= "function" then
+                return nil
+            end
+            local folder = (Persist and Persist.Folder) or "AetherisEB"
+            local path = folder .. "/logo_loading.png"
+            local ok, asset = pcall(function()
+                if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(folder) then
+                    makefolder(folder)
+                end
+                local bytes = Fx.decodeBase64(Fx.LogoBase64)
+                if string.sub(bytes, 1, 8) ~= "\137PNG\r\n\26\n" then
+                    error("logo corrompido")
+                end
+                local current = nil
+                if type(isfile) == "function" and isfile(path) and type(readfile) == "function" then
+                    current = readfile(path)
+                end
+                if current ~= bytes then
+                    writefile(path, bytes)
+                end
+                return getAsset(path)
+            end)
+            if ok and type(asset) == "string" and asset ~= "" then
+                Fx.LogoAssetId = asset
+                return asset
+            end
+            return nil
+        end
+
+        function Fx.boot()
+            local logoShown = false
+            local asset = Fx.logoAsset()
+            if asset then
+                local okLogo = pcall(function()
+                    new("ImageLabel", {
+                        Name = "Logo", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                        Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, BorderSizePixel = 0,
+                        Image = asset, ScaleType = Enum.ScaleType.Fit, ZIndex = 42, Parent = holder,
+                    })
+                end)
+                if okLogo then
+                    logoShown = true
+                    percent.Visible = false
+                end
+            end
+            local function stepText(value)
+                if logoShown then
+                    return value .. "%  ·  " .. stageText(value)
+                end
+                return stageText(value)
+            end
+            boot.Visible = true
+            holderScale.Scale = 0.85
+            Fx.tween(boot, 0.35, { GroupTransparency = 0 })
+            Fx.tween(holderScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
+            fill.Size = UDim2.fromScale(0, 1)
+            Fx.tween(fill, 2.6, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+            local last = -1
+            local deadline = os.clock() + 4
+            while fill.Size.X.Scale < 0.999 and os.clock() < deadline do
+                if Unloaded then
+                    return
+                end
+                local value = math.floor(fill.Size.X.Scale * 100 + 0.5)
+                if value ~= last then
+                    last = value
+                    percent.Text = value .. "%"
+                    status.Text = stepText(value)
+                end
+                task.wait(0.03)
+            end
+            fill.Size = UDim2.fromScale(1, 1)
+            percent.Text = "100%"
+            status.Text = stepText(100)
+            task.wait(0.3)
+            Fx.tween(holderScale, 0.45, { Scale = 1.35 }, Enum.EasingStyle.Quad)
+            Fx.tween(boot, 0.45, { GroupTransparency = 1 }, Enum.EasingStyle.Quad)
+            task.wait(0.5)
+            boot:Destroy()
+        end
+    end
+
+    -- Rodapé da barra lateral (só se couber embaixo das abas).
+    if windowHeight >= 330 then
+        local footer = new("Frame", {
+            Position = UDim2.new(0, 0, 1, -30), Size = UDim2.fromOffset(SIDEBAR_WIDTH, 30),
+            BackgroundTransparency = 1, ZIndex = 3, Parent = Main,
+        })
+        local live = new("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), Size = UDim2.fromOffset(6, 6),
+            BackgroundColor3 = Palette.HealthFull, BorderSizePixel = 0, ZIndex = 3, Parent = footer,
+        })
+        new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = live })
+        Fx.loop(live, 0.9, { BackgroundTransparency = 0.75 }, Enum.EasingStyle.Sine, true)
+        makeLabel(footer, tostring(VERSION), {
+            Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -30, 1, 0), TextSize = 11,
+            TextColor3 = Theme.SubText, ZIndex = 3,
+        })
+    end
+end
+
+-- Créditos e Discord: dois botões ao lado do nome do hub. "Créditos" abre uma janelinha com o nome do criador e a etiqueta
+-- "CREATOR"; "Entrar no discord" copia o convite para a área de transferência e mostra um aviso curto. Toque fora da janelinha (ou ocultar o menu) fecha. A posição do botão usa a largura do título medida com TextService;
+-- se a medição falhar, o botão fica no canto direito da barra.
+do
+    local BUTTON_WIDTH, BUTTON_HEIGHT, TITLE_LEFT = 72, 24, 32
+    local DISCORD_WIDTH, BUTTON_GAP = 104, 6
+    local DISCORD_INVITE = "https://discord.gg/fdwvcY553m"
+    local ICON_SIZE, ICON_SPACE = 14, 20
+
+    -- Ícones: PNGs brancos com fundo transparente embutidos em base64 (engrenagem desenhada para o hub; símbolo do Discord a
+    -- partir da imagem enviada). Mesmo método do logo da tela de carregamento: writefile + getcustomasset do executor.
+    -- Sem essas funções (ou se algo falhar) o botão fica só com o texto, sem ícone.
+    local GEAR_PNG = [=[
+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
+]=]
+    local DISCORD_PNG = [=[
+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
+DPkdHf8G3VGVPunfPsYAAAAASUVORK5CYII=
+]=]
+    local function loadEmbeddedImage(fileName, base64)
+        local getAsset = getcustomasset or getsynasset
+        if type(getAsset) ~= "function" or type(writefile) ~= "function" then
+            return nil
+        end
+        local folder = (Persist and Persist.Folder) or "AetherisEB"
+        local path = folder .. "/" .. fileName
+        local ok, asset = pcall(function()
+            if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(folder) then
+                makefolder(folder)
+            end
+            local bytes = Fx.decodeBase64(base64)
+            if string.sub(bytes, 1, 8) ~= "\137PNG\r\n\26\n" then
+                error("ícone corrompido")
+            end
+            local current = nil
+            if type(isfile) == "function" and isfile(path) and type(readfile) == "function" then
+                current = readfile(path)
+            end
+            if current ~= bytes then
+                writefile(path, bytes)
+            end
+            return getAsset(path)
+        end)
+        if ok and type(asset) == "string" and asset ~= "" then
+            return asset
+        end
+        return nil
+    end
+    local gearAsset = loadEmbeddedImage("icon_gear.png", GEAR_PNG)
+    local discordAsset = loadEmbeddedImage("icon_discord.png", DISCORD_PNG)
+    if gearAsset then
+        BUTTON_WIDTH = BUTTON_WIDTH + ICON_SPACE
+    end
+    if discordAsset then
+        DISCORD_WIDTH = DISCORD_WIDTH + ICON_SPACE
+    end
+
+    -- O texto passa para um rótulo filho para abrir espaço do ícone sem usar UIPadding (que encolheria os efeitos do Fx.press).
+    local function addIcon(button, text, asset)
+        if not asset then
+            return nil
+        end
+        button.Text = ""
+        local icon = new("ImageLabel", {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(ICON_SIZE, ICON_SIZE),
+            BackgroundTransparency = 1, BorderSizePixel = 0, Image = asset, ScaleType = Enum.ScaleType.Fit, ZIndex = 5, Parent = button,
+        })
+        makeLabel(button, text, {
+            Position = UDim2.fromOffset(ICON_SPACE, 0), Size = UDim2.new(1, -ICON_SPACE, 1, 0), Font = FontBold, TextSize = 12,
+            TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 5,
+        })
+        return icon
+    end
+    local creditsButton = new("TextButton", {
+        Name = "CreditsButton", AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(BUTTON_WIDTH, BUTTON_HEIGHT),
+        BackgroundColor3 = Theme.ElementHi, AutoButtonColor = false, Text = "Créditos", Font = FontBold, TextSize = 12,
+        TextColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 4, Parent = Topbar,
+    })
+    addCorner(creditsButton, 7)
+    local buttonStroke = new("UIStroke", {
+        Thickness = 1, Transparency = 0.45, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = creditsButton,
+    })
+    onAccent(function() buttonStroke.Color = Palette.Accent end)
+    Fx.press(creditsButton, 7)
+    local gearIcon = addIcon(creditsButton, "Créditos", gearAsset)
+    if gearIcon then
+        onAccent(function() gearIcon.ImageColor3 = Palette.Accent end)
+    end
+
+    local buttonX = windowWidth - (BUTTON_WIDTH + BUTTON_GAP + DISCORD_WIDTH) - 12
+    local measured, size = pcall(function()
+        return game:GetService("TextService"):GetTextSize(
+            "Aetheris Community / EB do Delta", 15, FontBold, Vector2.new(1000, 100))
+    end)
+    if measured and typeof(size) == "Vector2" then
+        local wanted = TITLE_LEFT + size.X + 14
+        if wanted <= buttonX then
+            buttonX = wanted
+        else
+            Title.Size = UDim2.new(0, math.max(40, buttonX - TITLE_LEFT - 2), 1, 0)   -- título trunca em vez de passar por baixo do botão
+        end
+    end
+    creditsButton.Position = UDim2.fromOffset(buttonX, TOPBAR_HEIGHT / 2)
+
+    local discordButton = new("TextButton", {
+        Name = "DiscordButton", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(buttonX + BUTTON_WIDTH + BUTTON_GAP, TOPBAR_HEIGHT / 2),
+        Size = UDim2.fromOffset(DISCORD_WIDTH, BUTTON_HEIGHT), BackgroundColor3 = Color3.fromRGB(88, 101, 242),
+        AutoButtonColor = false, Text = "Entrar no discord", Font = FontBold, TextSize = 12,
+        TextColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 4, Parent = Topbar,
+    })
+    addCorner(discordButton, 7)
+    Fx.press(discordButton, 7)
+    addIcon(discordButton, "Entrar no discord", discordAsset)
+
+    -- Aviso curto no rodapé da janela (some sozinho; um novo clique reinicia a contagem).
+    local toast = new("TextLabel", {
+        AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14),
+        Size = UDim2.fromOffset(math.min(250, windowWidth - 40), 28), BackgroundColor3 = Theme.Element,
+        Text = "", Font = FontBold, TextSize = 12, TextColor3 = Theme.Text, BorderSizePixel = 0,
+        Visible = false, ZIndex = 50, Parent = Main,
+    })
+    addCorner(toast, 14)
+    local toastStroke = new("UIStroke", {
+        Thickness = 1, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = toast,
+    })
+    onAccent(function() toastStroke.Color = Palette.Accent end)
+    local toastToken = 0
+    local function showToast(text)
+        toastToken = toastToken + 1
+        local mine = toastToken
+        toast.Text = text
+        toast.Visible = true
+        task.delay(2.2, function()
+            if mine == toastToken and toast.Parent then
+                toast.Visible = false
+            end
+        end)
+    end
+
+    -- Depende de setclipboard/toclipboard do executor (NÃO verificado no Delta). Sem nenhuma das duas, o aviso diz que
+    -- não copiou e o convite vai para o console; o script nunca afirma que copiou sem a chamada ter funcionado.
+    discordButton.Activated:Connect(function()
+        local copyFunction = (type(setclipboard) == "function" and setclipboard)
+            or (type(toclipboard) == "function" and toclipboard) or nil
+        local copied = copyFunction ~= nil and pcall(copyFunction, DISCORD_INVITE)
+        if copied then
+            showToast("Link do Discord copiado!")
+        else
+            print("[Aetheris] convite do Discord: " .. DISCORD_INVITE)
+            showToast("Não deu para copiar: link no console")
+        end
+    end)
+
+    local overlay = new("TextButton", {
+        Name = "CreditsOverlay", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 0.4, AutoButtonColor = false, Text = "", Visible = false, ZIndex = 40, Parent = Main,
+    })
+    addCorner(overlay, 14)
+    local card = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(math.min(260, windowWidth - 40), 150), BackgroundColor3 = Theme.Panel,
+        BorderSizePixel = 0, ZIndex = 41, Parent = overlay,
+    })
+    addCorner(card, 12)
+    local cardStroke = new("UIStroke", {
+        Thickness = 1.5, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = card,
+    })
+    local cardScale = new("UIScale", { Scale = 1, Parent = card })
+    makeLabel(card, "CRÉDITOS", {
+        Position = UDim2.fromOffset(0, 14), Size = UDim2.new(1, 0, 0, 16), Font = FontBold, TextSize = 11,
+        TextColor3 = Theme.SubText, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 42,
+    })
+    local nameLabel = makeLabel(card, "Nzinn", {
+        Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 40), Font = FontBold, TextSize = 32,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 42,
+    })
+    local badge = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 90), Size = UDim2.fromOffset(88, 24),
+        BorderSizePixel = 0, ZIndex = 42, Parent = card,
+    })
+    addCorner(badge, 12)
+    makeLabel(badge, "CREATOR", {
+        Size = UDim2.fromScale(1, 1), Font = FontBold, TextSize = 12, TextColor3 = Color3.fromRGB(12, 10, 20),
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 43,
+    })
+    makeLabel(card, "toque para fechar", {
+        Position = UDim2.new(0, 0, 1, -20), Size = UDim2.new(1, 0, 0, 14), TextSize = 10,
+        TextColor3 = Theme.SubText, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 42,
+    })
+    onAccent(function()
+        cardStroke.Color = Palette.Accent
+        nameLabel.TextColor3 = Palette.Accent
+        badge.BackgroundColor3 = Palette.Accent
+    end)
+
+    local function setCreditsOpen(open)
+        overlay.Visible = open
+        if open then
+            cardScale.Scale = 0.85
+            Fx.tween(cardScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+        end
+    end
+    creditsButton.Activated:Connect(function() setCreditsOpen(not overlay.Visible) end)
+    overlay.Activated:Connect(function() setCreditsOpen(false) end)
+    track(Main:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not Main.Visible then
+            overlay.Visible = false
+        end
+    end))
+end
+
 -- Abas ---------------------------------------------------------------------------
 
 local Tabs = {}
@@ -3353,9 +4959,13 @@ local function refreshTabs()
     for name, tab in pairs(Tabs) do
         local on = (name == selectedTab)
         tab.page.Visible = on
-        tab.button.BackgroundTransparency = on and 0 or 1
-        tab.button.BackgroundColor3 = Theme.Element
-        tab.button.TextColor3 = on and Palette.Accent or Theme.SubText
+        tab.button.BackgroundColor3 = Theme.ElementHi
+        tab.bar.BackgroundColor3 = Palette.Accent
+        Fx.tween(tab.button, 0.2, {
+            BackgroundTransparency = on and 0.15 or 1,
+            TextColor3 = on and Palette.Accent or Theme.SubText,
+        })
+        Fx.tween(tab.bar, 0.25, { Size = UDim2.new(0, 3, on and 0.6 or 0, 0) })
     end
 end
 onAccent(refreshTabs)
@@ -3363,9 +4973,17 @@ onAccent(refreshTabs)
 local function createTab(name)
     local button = new("TextButton", {
         Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false, BorderSizePixel = 0,
-        Text = name, Font = FontMedium, TextSize = 13, LayoutOrder = nextOrder(), Parent = Sidebar,
+        Text = name, Font = FontMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+        TextColor3 = Theme.SubText, BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = Sidebar,
     })
     addCorner(button, 8)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 14), Parent = button })
+    -- Barra de destaque na borda esquerda da aba selecionada (o UIPadding acima desloca os filhos em 14 px).
+    local bar = new("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, -12, 0.5, 0), Size = UDim2.new(0, 3, 0, 0),
+        BorderSizePixel = 0, Parent = button,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = bar })
 
     local page = new("ScrollingFrame", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -3378,10 +4996,24 @@ local function createTab(name)
     })
     new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
 
-    Tabs[name] = { button = button, page = page }
+    button.MouseEnter:Connect(function()
+        if selectedTab ~= name then
+            Fx.tween(button, 0.15, { TextColor3 = Theme.Text, BackgroundTransparency = 0.7 })
+        end
+    end)
+    button.MouseLeave:Connect(function()
+        if selectedTab ~= name then
+            Fx.tween(button, 0.2, { TextColor3 = Theme.SubText, BackgroundTransparency = 1 })
+        end
+    end)
+    Tabs[name] = { button = button, page = page, bar = bar }
     button.Activated:Connect(function()
+        if selectedTab == name then
+            return
+        end
         selectedTab = name
         refreshTabs()
+        Fx.pageIn(page)
     end)
     if not selectedTab then
         selectedTab = name
@@ -3393,10 +5025,19 @@ end
 -- Componentes -----------------------------------------------------------------------
 
 local function addSection(page, text)
-    makeLabel(page, string.upper(text), {
-        Size = UDim2.new(1, 0, 0, 20), Font = FontBold, TextSize = 11,
+    local label = makeLabel(page, "//  " .. string.upper(text), {
+        Size = UDim2.new(1, 0, 0, 22), Font = FontBold, TextSize = 11,
         TextColor3 = Theme.SubText, LayoutOrder = nextOrder(),
     })
+    local line = new("Frame", {
+        AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1),
+        BorderSizePixel = 0, Parent = label,
+    })
+    new("UIGradient", { Transparency = NumberSequence.new(0.2, 1), Parent = line })
+    onAccent(function()
+        line.BackgroundColor3 = Palette.Accent
+        label.TextColor3 = Palette.Accent:Lerp(Theme.SubText, 0.45)
+    end)
 end
 
 local function addToggle(page, text, initial, onChange, getValue)
@@ -3409,6 +5050,9 @@ local function addToggle(page, text, initial, onChange, getValue)
         BorderSizePixel = 0, Parent = row,
     })
     new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = switch })
+    local glow = new("UIStroke", {
+        Thickness = 3, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = switch,
+    })
     local knob = new("Frame", {
         AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0),
         Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = switch,
@@ -3416,12 +5060,18 @@ local function addToggle(page, text, initial, onChange, getValue)
     new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
 
     local function render(animate)
-        switch.BackgroundColor3 = state and Palette.Accent or Theme.ElementHi
+        local goalColor = state and Palette.Accent or Theme.ElementHi
         local goal = state and UDim2.new(1, -17, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+        local goalGlow = state and 0.35 or 1
+        glow.Color = Palette.Accent
         if animate then
-            TweenService:Create(knob, TweenInfo.new(0.12), { Position = goal }):Play()
+            Fx.tween(switch, 0.2, { BackgroundColor3 = goalColor })
+            Fx.tween(knob, 0.3, { Position = goal }, Enum.EasingStyle.Back)
+            Fx.tween(glow, 0.3, { Transparency = goalGlow })
         else
+            switch.BackgroundColor3 = goalColor
             knob.Position = goal
+            glow.Transparency = goalGlow
         end
     end
     onAccent(function() render(false) end)
@@ -3434,6 +5084,9 @@ local function addToggle(page, text, initial, onChange, getValue)
     switch.Activated:Connect(function()
         state = not state
         render(true)
+        if state then
+            Fx.burst(switch)
+        end
         onChange(state)
     end)
 end
@@ -3458,6 +5111,11 @@ local function addSlider(page, text, min, max, step, initial, formatter, onChang
     })
     new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
     onAccent(function() fill.BackgroundColor3 = Palette.Accent end)
+    new("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(190, 190, 190), Color3.new(1, 1, 1)), Parent = fill })
+    local knobStroke = new("UIStroke", {
+        Thickness = 2, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = knob,
+    })
+    onAccent(function() knobStroke.Color = Palette.Accent end)
 
     local hit = new("TextButton", {
         BackgroundTransparency = 1, Text = "", Position = UDim2.new(0, 0, 0, 24),
@@ -3489,6 +5147,8 @@ local function addSlider(page, text, min, max, step, initial, formatter, onChang
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
+            Fx.tween(knob, 0.18, { Size = UDim2.fromOffset(20, 20) }, Enum.EasingStyle.Back)
+            Fx.tween(valueLabel, 0.15, { TextColor3 = Palette.Accent })
             fromInput(input)
         end
     end)
@@ -3501,7 +5161,11 @@ local function addSlider(page, text, min, max, step, initial, formatter, onChang
     track(UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
+            if dragging then
+                dragging = false
+                Fx.tween(knob, 0.2, { Size = UDim2.fromOffset(14, 14) }, Enum.EasingStyle.Back)
+                Fx.tween(valueLabel, 0.25, { TextColor3 = Theme.SubText })
+            end
         end
     end))
 
@@ -3519,11 +5183,17 @@ local function addChoice(page, text, options, initial, onChange, getValue)
     })
     local selected = initial
     local buttons = {}
-    local function render()
+    local function render(animate)
         for _, item in ipairs(buttons) do
             local on = (item.value == selected)
-            item.button.BackgroundColor3 = on and Palette.Accent or Theme.ElementHi
-            item.button.TextColor3 = on and Color3.new(1, 1, 1) or Theme.SubText
+            local color = on and Palette.Accent or Theme.ElementHi
+            local textColor = on and Color3.new(1, 1, 1) or Theme.SubText
+            if animate == true then
+                Fx.tween(item.button, 0.2, { BackgroundColor3 = color, TextColor3 = textColor })
+            else
+                item.button.BackgroundColor3 = color
+                item.button.TextColor3 = textColor
+            end
         end
     end
     for index, option in ipairs(options) do
@@ -3536,7 +5206,7 @@ local function addChoice(page, text, options, initial, onChange, getValue)
         buttons[#buttons + 1] = { button = button, value = option.value }
         button.Activated:Connect(function()
             selected = option.value
-            render()
+            render(true)
             onChange(option.value)
         end)
     end
@@ -3558,9 +5228,10 @@ local function addDropdown(page, text, options, spec)
 
     local container = new("Frame", {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
-        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
+        BackgroundTransparency = 0.1, BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
     })
     addCorner(container, 8)
+    Fx.skin(container)
     new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = container })
 
     local header = new("TextButton", {
@@ -3576,6 +5247,7 @@ local function addDropdown(page, text, options, spec)
         AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(14, 36),
         TextXAlignment = Enum.TextXAlignment.Center, Font = FontBold, TextColor3 = Theme.SubText,
     })
+    Fx.hover(header, 8)
 
     local list = new("Frame", {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
@@ -3659,6 +5331,19 @@ local function addDropdown(page, text, options, spec)
     header.Activated:Connect(function()
         list.Visible = not list.Visible
         render()
+        if list.Visible then
+            for index, item in ipairs(items) do
+                if index <= 12 then
+                    local button = item.button
+                    button.BackgroundTransparency = 1
+                    task.delay(0.02 * index, function()
+                        if button.Parent then
+                            Fx.tween(button, 0.2, { BackgroundTransparency = 0 })
+                        end
+                    end)
+                end
+            end
+        end
     end)
     onAccent(render)
     UiSync[#UiSync + 1] = function()
@@ -3680,9 +5365,10 @@ end
 local function addColorChoice(page, text, key)
     local row = new("Frame", {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Theme.Element,
-        BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
+        BackgroundTransparency = 0.1, BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
     })
     addCorner(row, 8)
+    Fx.skin(row)
     new("UIPadding", {
         PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10),
         PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = row,
@@ -3739,11 +5425,16 @@ end
 
 local function addButton(page, text, color, onClick)
     local button = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = color or Theme.ElementHi, AutoButtonColor = true,
+        Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = color or Theme.ElementHi, AutoButtonColor = false,
         Text = text, Font = FontBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
     })
     addCorner(button, 8)
+    new("UIStroke", {
+        Color = Color3.new(1, 1, 1), Transparency = 0.85, Thickness = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = button,
+    })
+    Fx.press(button, 8)
     button.Activated:Connect(onClick)
     return button
 end
@@ -3823,7 +5514,7 @@ local function readPingText()
     return "N/D"
 end
 
-local infoPage = createTab("Info")
+local infoPage = createTab("Home")
 
 addSection(infoPage, "Perfil")
 local profileRow = makeRow(infoPage, 72)
@@ -3879,7 +5570,7 @@ function updateInfo(deltaTime)
 end
 
 addSection(infoPage, "Menu")
-addNote(infoPage, HUB_NAME .. "  ·  v" .. VERSION)
+addNote(infoPage, HUB_NAME .. "  ·  " .. VERSION)
 if UserInputService.KeyboardEnabled then
     local keyRow = makeRow(infoPage, 40)
     makeLabel(keyRow, "Tecla para abrir/ocultar", { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -168, 1, 0) })
@@ -3973,11 +5664,12 @@ do
     local MAX_REPS = 1000
     local row = makeRow(exercisePage, 108)
     local startButton = new("TextButton", {
-        Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 32), AutoButtonColor = true,
+        Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 32), AutoButtonColor = false,
         Text = "Fazer em quantidade", Font = FontBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0, Parent = row,
     })
     addCorner(startButton, 8)
+    Fx.press(startButton, 8)
     onAccent(function() startButton.BackgroundColor3 = Palette.Accent end)
     makeLabel(row, "Quantidade de repetições", {
         Position = UDim2.fromOffset(12, 50), Size = UDim2.new(1, -24, 0, 18), TextSize = 12, TextColor3 = Theme.SubText,
@@ -4096,6 +5788,7 @@ addDropdown(combatPage, "Funções do ESP", {
     { label = "Vida", value = "Health" },
     { label = "Nome", value = "Name" },
     { label = "Distância", value = "Distance" },
+    { label = "Time", value = "Team" },
     { label = "Chams", value = "Chams" },
     { label = "Linhas", value = "Lines" },
     { label = "Esqueleto", value = "Skeleton" },
@@ -4161,6 +5854,14 @@ addChoice(combatPage, "Origem da mira", {
 
 addSection(combatPage, "Hitbox")
 addToggle(combatPage, "Ativar hitbox", Config.Hitbox.Enabled, function(v) Config.Hitbox.Enabled = v end, function() return Config.Hitbox.Enabled end)
+addDropdown(combatPage, "Área", {
+    { label = "Corpo", value = "Body" },
+    { label = "Cabeça", value = "Head" },
+}, {
+    multi = false, initial = Config.Hitbox.DamagePart, closeOnSelect = true,
+    onSelect = function(v) Config.Hitbox.DamagePart = v end,
+    get = function() return Config.Hitbox.DamagePart end,
+})
 addDropdown(combatPage, "Formato", {
     { label = "Quadrado", value = "Block" },
     { label = "Bola", value = "Ball" },
@@ -4348,12 +6049,628 @@ local function listRemotes()
     setExtrasStatus(count .. " remote(s) listado(s) no console [Aetheris CODIGOS].")
 end
 
+-- Auto sair da algema (v1.9.42): quando o minigame "CLIQUE DENTRO DA ÁREA" aparece, clica na hora certa.
+-- MEDIDO no vídeo Roblox_2026-12-08_22-44-30.mp4 (1360x768, 60 quadros/s):
+--   * o marcador branco (~4 px) fica parado no centro da tela (x = 680, o centro do painel e da trilha) e a faixa verde-clara desliza por baixo dele;
+--   * a faixa anda a ~340-480 px/s (vai e volta, mais devagar nas pontas) e tem ~173 px na 1ª tentativa e ~145 px na 2ª;
+--   * acerto: faixa e textos ficam verde-puro e ACERTOS sobe; erro: faixa e textos ficam vermelhos, ACERTOS volta a 0 e TENTATIVAS sobe
+--     (valem 5 acertos SEGUIDOS e no máximo 5 erros, então errar custa caro: a janela de clique é estreita de propósito);
+--   * os contadores são textos no formato "ACERTOS: 0 / 5" e "TENTATIVAS: 0 / 5"; o painel inteiro pisca cinza a cada clique.
+-- MEDIDO no vídeo Roblox_2026-12-08_23-40-03.mp4: com a v1.9.41 o aviso "achei o minigame, mas não reconheci a faixa verde e o marcador branco"
+-- apareceu, ou seja, a detecção por cor/contêiner da v1.9.41 falhou no jogo real. A v1.9.42 procura a faixa e o marcador na ScreenGui inteira
+-- e, se preciso, na PlayerGui inteira, só perto do texto do minigame; aceita cor de fundo, cor de imagem, UIGradient ou nome; e, sem marcador,
+-- usa o centro da trilha (o pai da faixa). Se mesmo assim não reconhecer, despeja a hierarquia perto do texto no console e em
+-- AetherisEB_algema_dump.txt (pasta workspace do executor) para eu ajustar com dados reais.
+-- NÃO MEDIDO: nomes e hierarquia reais na PlayerGui, qual método de clique o jogo aceita (VirtualInputManager mouse/toque ou só o botão)
+-- e Latency/Tolerance contra o jogo real.
+local Escape = {
+    Label = nil, Zone = nil, Marker = nil, Track = nil, Container = nil, HitsLabel = nil, TriesLabel = nil,
+    ScanAt = 0, CooldownUntil = 0, PrevOffset = nil, PrevTime = nil, Velocity = 0,
+    Pending = nil, Unanswered = 0, MethodIndex = 1, DumpedLabel = nil,
+    Clicks = 0, HitsSeen = 0, MissesSeen = 0, RemoteEvents = 0, RemoteStatus = "ainda não procurado",
+    Logged = {},
+    Methods = { "mouse", "toque", "botao" },
+    ZoneNames = { "zona", "zone", "area", "alvo", "target", "green", "verde", "safe", "sweet", "success", "goal" },
+    MarkerNames = { "marcador", "marker", "ponteiro", "pointer", "indicator", "indicador", "needle", "agulha", "cursor", "linha", "line", "seta", "arrow" },
+    ScanInterval = 0.25,  -- s entre buscas do minigame na PlayerGui
+    FailInterval = 1,     -- s entre buscas quando o texto existe mas a faixa não foi reconhecida (a busca na PlayerGui inteira é mais pesada)
+    NearX = 450,          -- px: distância horizontal máxima do texto do minigame até a faixa, o marcador e os contadores
+    NearY = 300,          -- px: distância vertical máxima
+    Latency = 0.05,       -- s entre decidir e o clique valer (NÃO CALIBRADO no jogo; na simulação com a faixa medida acertou em 60, 30 e 20 quadros/s)
+    Tolerance = 0.3,      -- fração da meia-largura: com a faixa em movimento, só clica quando o desvio previsto fica dentro disso
+    StillReach = 0.6,     -- fração da meia-largura: limite quando a faixa está praticamente parada
+    InsideLimit = 0.85,   -- fração da meia-largura: desvio atual máximo para clicar
+    Cooldown = 0.5,       -- s mínimos entre cliques (a faixa muda de lugar e de largura depois de cada tentativa)
+    AnswerTimeout = 0.8,  -- s esperando os contadores mudarem depois de um clique
+}
+
+function Escape.note(channel, text, toast)
+    if Escape.Logged[channel] == text then
+        return
+    end
+    Escape.Logged[channel] = text
+    print("[Aetheris ALGEMA] " .. text)
+    if toast then
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Auto algema", Text = text, Duration = 3 })
+        end)
+    end
+end
+
+function Escape.reset()
+    Escape.Label, Escape.Zone, Escape.Marker, Escape.Track, Escape.Container = nil, nil, nil, nil, nil
+    Escape.HitsLabel, Escape.TriesLabel = nil, nil
+    Escape.PrevOffset, Escape.PrevTime, Escape.Velocity = nil, nil, 0
+    Escape.Pending, Escape.Unanswered = nil, 0
+    Escape.Logged = {}
+end
+
+-- Visível de verdade: o elemento e todos os ancestrais ligados e fora do menu do script.
+function Escape.shown(object)
+    local node = object
+    while node and node ~= game do
+        if node == MenuGui or node == OverlayGui then
+            return false
+        end
+        if node:IsA("GuiObject") then
+            if not node.Visible then
+                return false
+            end
+        elseif node:IsA("LayerCollector") then
+            if not node.Enabled then
+                return false
+            end
+        end
+        node = node.Parent
+    end
+    return object.AbsoluteSize.X >= 4 and object.AbsoluteSize.Y >= 4
+end
+
+-- Cor de preenchimento do elemento: fundo (Frame) ou imagem (ImageLabel/ImageButton); nil se for transparente.
+function Escape.paint(object)
+    if object.BackgroundTransparency < 0.5 then
+        return object.BackgroundColor3
+    end
+    if (object:IsA("ImageLabel") or object:IsA("ImageButton")) and object.ImageTransparency < 0.5 then
+        return object.ImageColor3
+    end
+    return nil
+end
+
+function Escape.greenColor(color)
+    return color.G >= 0.6 and color.G - color.R >= 0.15 and color.G - color.B >= 0.1
+end
+
+-- Esverdeado pela cor de fundo, pela cor da imagem ou por um ponto do UIGradient (o verde-claro medido no vídeo é ~(0.40, 1.00, 0.50)).
+function Escape.greenish(object)
+    local color = Escape.paint(object)
+    if color and Escape.greenColor(color) then
+        return true
+    end
+    for _, child in ipairs(object:GetChildren()) do
+        if child:IsA("UIGradient") then
+            for _, keypoint in ipairs(child.Color.Keypoints) do
+                if Escape.greenColor(keypoint.Value) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+function Escape.nameHas(object, words)
+    local name = string.lower(object.Name)
+    for _, word in ipairs(words) do
+        if string.find(name, word, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Perto do texto do minigame (anchor, em coordenadas de tela do próprio texto; ScreenGuis com e sem inset diferem de no máximo ~36 px).
+function Escape.near(object, anchor)
+    local center = object.AbsolutePosition + object.AbsoluteSize / 2
+    return math.abs(center.X - anchor.X) <= Escape.NearX and math.abs(center.Y - anchor.Y) <= Escape.NearY
+end
+
+-- Faixa: elemento largo e baixo perto do texto, esverdeado (cor, imagem ou gradiente); se nenhum for esverdeado, aceita um pelo nome
+-- desde que seja mais estreito que o pai (uma faixa que desliza numa trilha). Marcador: elemento fino e alto, esbranquiçado ou com nome
+-- de marcador, cruzando a altura da faixa e o mais perto do centro da trilha. Sem marcador, devolve só a trilha (o pai da faixa).
+function Escape.scan(root, anchor)
+    local zone, zoneScore = nil, -1
+    for _, object in ipairs(root:GetDescendants()) do
+        if object:IsA("GuiObject") then
+            local size = object.AbsoluteSize
+            if size.X >= 30 and size.Y >= 4 and size.Y <= 80 and size.X >= size.Y * 2.5 and Escape.near(object, anchor) then
+                local score = 0
+                if Escape.greenish(object) then
+                    score = 2
+                elseif Escape.nameHas(object, Escape.ZoneNames) then
+                    local parent = object.Parent
+                    if parent and parent:IsA("GuiObject") and size.X < parent.AbsoluteSize.X * 0.9 then
+                        score = 1
+                    end
+                end
+                if score > 0 then
+                    local rank = score * 10000 + size.X
+                    if rank > zoneScore and Escape.shown(object) then
+                        zone, zoneScore = object, rank
+                    end
+                end
+            end
+        end
+    end
+    if not zone then
+        return nil, nil, nil
+    end
+    local track = nil
+    local parent = zone.Parent
+    if parent and parent:IsA("GuiObject") and parent.AbsoluteSize.X >= zone.AbsoluteSize.X * 1.2 then
+        track = parent
+    end
+    local referenceX = nil
+    if track then
+        referenceX = track.AbsolutePosition.X + track.AbsoluteSize.X / 2
+    end
+    local zoneY = zone.AbsolutePosition.Y + zone.AbsoluteSize.Y / 2
+    local marker, bestDistance = nil, math.huge
+    for _, object in ipairs(root:GetDescendants()) do
+        if object:IsA("GuiObject") and object ~= zone then
+            local size = object.AbsoluteSize
+            if size.X <= 12 and size.Y >= 8 and Escape.near(object, anchor) then
+                local top = object.AbsolutePosition.Y
+                if zoneY >= top - 4 and zoneY <= top + size.Y + 4 then
+                    local color = Escape.paint(object)
+                    local whitish = color ~= nil and color.R >= 0.7 and color.G >= 0.7 and color.B >= 0.7
+                    if (whitish or Escape.nameHas(object, Escape.MarkerNames)) and Escape.shown(object) then
+                        local distance = 0
+                        if referenceX then
+                            distance = math.abs(object.AbsolutePosition.X + size.X / 2 - referenceX)
+                        end
+                        if distance < bestDistance then
+                            marker, bestDistance = object, distance
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return zone, marker, track
+end
+
+-- Devolve texto, faixa, marcador (ou nil), trilha (ou nil) e a raiz onde foram achados.
+-- Há faixa reconhecida só quando existe marcador ou trilha para medir o desvio.
+function Escape.find()
+    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+        return nil
+    end
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") then
+            local raw = object.ContentText
+            if raw == "" then
+                raw = object.Text
+            end
+            if #raw <= 60 then
+                local text = string.lower((string.gsub(raw, "[^%w]", "")))
+                if string.find(text, "cliquedentro", 1, true) or (string.find(text, "acerte", 1, true) and string.find(text, "soltar", 1, true)) then
+                    if Escape.shown(object) then
+                        local anchor = object.AbsolutePosition + object.AbsoluteSize / 2
+                        local own = object:FindFirstAncestorWhichIsA("LayerCollector")
+                        local roots = {}
+                        if own then
+                            roots[#roots + 1] = own
+                        end
+                        roots[#roots + 1] = playerGui
+                        for _, root in ipairs(roots) do
+                            local zone, marker, track = Escape.scan(root, anchor)
+                            if zone and (marker or track) then
+                                return object, zone, marker, track, root
+                            end
+                        end
+                        return object, nil, nil, nil, playerGui
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Textos "ACERTOS: 0 / 5" e "TENTATIVAS: 0 / 5" (formato MEDIDO no vídeo) perto do texto do minigame.
+function Escape.findCounters(root, anchor)
+    local hits, tries = nil, nil
+    for _, object in ipairs(root:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") then
+            local text = string.lower(object.Text)
+            if not hits and string.find(text, "acertos", 1, true) and Escape.near(object, anchor) then
+                hits = object
+            elseif not tries and string.find(text, "tentativas", 1, true) and Escape.near(object, anchor) then
+                tries = object
+            end
+        end
+    end
+    return hits, tries
+end
+
+-- Primeiro número de "N / M" no texto do contador; nil se o texto sumiu ou não tem esse formato.
+function Escape.readCount(label)
+    if not label or not label.Parent then
+        return nil
+    end
+    local value = string.match(label.Text, "(%d+)%s*/%s*%d+")
+    if value then
+        return tonumber(value)
+    end
+    return nil
+end
+
+-- Posição X do marcador: o elemento marcador, ou o centro da trilha quando não há marcador (MEDIDO: o marcador fica no centro da trilha).
+function Escape.markerX()
+    local marker = Escape.Marker
+    if marker then
+        return marker.AbsolutePosition.X + marker.AbsoluteSize.X / 2
+    end
+    local track = Escape.Track
+    return track.AbsolutePosition.X + track.AbsoluteSize.X / 2
+end
+
+-- Linhas com os elementos de interface perto do texto: caminho, classe, posição, tamanho, cores, gradiente e texto.
+function Escape.dumpLines(label, limit)
+    local lines = {}
+    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+        return lines
+    end
+    local anchor = label.AbsolutePosition + label.AbsoluteSize / 2
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("GuiObject") and object.AbsoluteSize.X >= 2 and Escape.shown(object) then
+            local center = object.AbsolutePosition + object.AbsoluteSize / 2
+            if math.abs(center.X - anchor.X) <= 500 and math.abs(center.Y - anchor.Y) <= 350 then
+                local color = object.BackgroundColor3
+                local line = string.format("%s [%s] pos=%.0f,%.0f tam=%.0fx%.0f fundo=(%.2f,%.2f,%.2f)/%.1f", object:GetFullName(), object.ClassName,
+                    object.AbsolutePosition.X, object.AbsolutePosition.Y, object.AbsoluteSize.X, object.AbsoluteSize.Y, color.R, color.G, color.B, object.BackgroundTransparency)
+                if object:IsA("ImageLabel") or object:IsA("ImageButton") then
+                    local imageColor = object.ImageColor3
+                    line = line .. string.format(" imagem=(%.2f,%.2f,%.2f)/%.1f", imageColor.R, imageColor.G, imageColor.B, object.ImageTransparency)
+                end
+                if object:FindFirstChildOfClass("UIGradient") then
+                    line = line .. " gradiente"
+                end
+                if object:IsA("TextLabel") or object:IsA("TextButton") then
+                    line = line .. " texto=\"" .. string.sub(object.Text, 1, 30) .. "\""
+                end
+                lines[#lines + 1] = line
+                if #lines >= limit then
+                    break
+                end
+            end
+        end
+    end
+    return lines
+end
+
+-- Quando o texto do minigame existe mas a faixa não foi reconhecida: despeja a hierarquia (uma vez por texto) no console e em arquivo.
+function Escape.dumpOnce(label)
+    if Escape.DumpedLabel == label then
+        return
+    end
+    Escape.DumpedLabel = label
+    local text = table.concat(Escape.dumpLines(label, 120), "\n")
+    print("[Aetheris ALGEMA] elementos perto do texto do minigame:\n" .. text)
+    if type(writefile) == "function" then
+        if pcall(writefile, "AetherisEB_algema_dump.txt", text) then
+            print("[Aetheris ALGEMA] hierarquia salva em AetherisEB_algema_dump.txt (pasta workspace do executor).")
+        end
+    end
+end
+
+function Escape.sendMouse(point)
+    if not VirtualInputManager then
+        return false
+    end
+    if not pcall(function() VirtualInputManager:SendMouseButtonEvent(point.X, point.Y, 0, true, game, 0) end) then
+        return false
+    end
+    task.delay(0.04, function()
+        pcall(function() VirtualInputManager:SendMouseButtonEvent(point.X, point.Y, 0, false, game, 0) end)
+    end)
+    return true
+end
+
+-- NÃO MEDIDO: assinatura SendTouchEvent(id, estado, x, y) com estado 0 = início e 2 = fim.
+function Escape.sendTouch(point)
+    if not VirtualInputManager then
+        return false
+    end
+    if not pcall(function() VirtualInputManager:SendTouchEvent(7, 0, point.X, point.Y) end) then
+        return false
+    end
+    task.delay(0.04, function()
+        pcall(function() VirtualInputManager:SendTouchEvent(7, 2, point.X, point.Y) end)
+    end)
+    return true
+end
+
+-- Botão visível sobre o ponto (o menor que o contém): aciona as conexões dele com getconnections, ou firesignal.
+-- Só dispara o primeiro evento que tiver conexões, para não contar o clique duas vezes.
+function Escape.pressButton(rawPoint)
+    local container = Escape.Container
+    if not container or not container.Parent then
+        return false
+    end
+    local best, bestArea = nil, math.huge
+    for _, object in ipairs(container:GetDescendants()) do
+        if object:IsA("GuiButton") and Escape.shown(object) then
+            local position, size = object.AbsolutePosition, object.AbsoluteSize
+            if rawPoint.X >= position.X and rawPoint.X <= position.X + size.X and rawPoint.Y >= position.Y and rawPoint.Y <= position.Y + size.Y then
+                if size.X * size.Y < bestArea then
+                    best, bestArea = object, size.X * size.Y
+                end
+            end
+        end
+    end
+    if not best then
+        return false
+    end
+    if type(getconnections) == "function" then
+        for _, name in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up" }) do
+            local fired = false
+            local ok, list = pcall(function() return getconnections(best[name]) end)
+            if ok and type(list) == "table" then
+                for _, connection in ipairs(list) do
+                    if pcall(function() connection:Fire() end) then
+                        fired = true
+                    end
+                end
+            end
+            if fired then
+                return true
+            end
+        end
+    end
+    if type(firesignal) == "function" then
+        return pcall(function() firesignal(best.MouseButton1Click) end)
+    end
+    return false
+end
+
+function Escape.click(method, screenPoint, rawPoint)
+    if method == "mouse" then
+        return Escape.sendMouse(screenPoint)
+    elseif method == "toque" then
+        return Escape.sendTouch(screenPoint)
+    end
+    return Escape.pressButton(rawPoint)
+end
+
+function Escape.step()
+    if not Config.Misc.AutoEscape then
+        if Escape.Label then
+            Escape.reset()
+        end
+        return
+    end
+    local now = os.clock()
+    local label, zone, marker, track = Escape.Label, Escape.Zone, Escape.Marker, Escape.Track
+    local alive = label and zone and label.Parent and zone.Parent and (marker == nil or marker.Parent) and (marker ~= nil or (track and track.Parent)) and Escape.shown(label)
+    if not alive then
+        if label then
+            Escape.reset()
+        end
+        if now < Escape.ScanAt then
+            return
+        end
+        Escape.ScanAt = now + Escape.ScanInterval
+        local container = nil
+        label, zone, marker, track, container = Escape.find()
+        if not label then
+            return
+        end
+        if not zone then
+            Escape.ScanAt = now + Escape.FailInterval
+            Escape.note("achar", "achei o minigame, mas não reconheci a faixa verde (nem marcador ou trilha); despejei a hierarquia no console e em AetherisEB_algema_dump.txt.", true)
+            Escape.dumpOnce(label)
+            return
+        end
+        Escape.Label, Escape.Zone, Escape.Marker, Escape.Track, Escape.Container = label, zone, marker, track, container
+        Escape.HitsLabel, Escape.TriesLabel = Escape.findCounters(container, label.AbsolutePosition + label.AbsoluteSize / 2)
+        local counters = "não achei (clico só pelo tempo)"
+        if Escape.HitsLabel and Escape.TriesLabel then
+            counters = "ok"
+        end
+        local reference = "marcador " .. (marker and marker:GetFullName() or "ausente")
+        if not marker then
+            reference = "marcador estimado no centro da trilha " .. track:GetFullName()
+        end
+        Escape.note("achar", string.format("minigame detectado: faixa %s, %s, contadores: %s.", zone:GetFullName(), reference, counters), false)
+    end
+    local half = zone.AbsoluteSize.X / 2
+    if half <= 0 then
+        return
+    end
+    local markerX = Escape.markerX()
+    local offset = markerX - (zone.AbsolutePosition.X + half)
+    if Escape.PrevTime == nil then
+        Escape.PrevOffset, Escape.PrevTime, Escape.Velocity = offset, now, 0
+        return
+    end
+    local velocity = Escape.Velocity
+    local dt = now - Escape.PrevTime
+    if dt >= 0.016 then
+        if dt <= 0.25 and math.abs(offset - Escape.PrevOffset) <= half * 3 then
+            velocity = (offset - Escape.PrevOffset) / dt
+        else
+            velocity = 0
+        end
+        Escape.PrevOffset, Escape.PrevTime, Escape.Velocity = offset, now, velocity
+    end
+
+    -- Resposta do clique anterior pelos contadores: ACERTOS subiu = acerto; TENTATIVAS subiu = erro; nada em AnswerTimeout = o clique não valeu.
+    local pending = Escape.Pending
+    if pending then
+        local hits, tries = Escape.readCount(Escape.HitsLabel), Escape.readCount(Escape.TriesLabel)
+        local hitsChanged = hits ~= nil and hits ~= pending.hits
+        local triesChanged = tries ~= nil and tries ~= pending.tries
+        if hitsChanged or triesChanged then
+            Escape.Pending, Escape.Unanswered = nil, 0
+            if triesChanged then
+                Escape.MissesSeen = Escape.MissesSeen + 1
+                print(string.format("[Aetheris ALGEMA] erro: desvio %.0f px, meia-largura %.0f, velocidade %.0f px/s (erros vistos: %d).", pending.offset, pending.half, pending.velocity, Escape.MissesSeen))
+            else
+                Escape.HitsSeen = Escape.HitsSeen + 1
+                print(string.format("[Aetheris ALGEMA] acerto: desvio %.0f px, meia-largura %.0f, velocidade %.0f px/s (acertos vistos: %d).", pending.offset, pending.half, pending.velocity, Escape.HitsSeen))
+            end
+            Escape.CooldownUntil = math.max(Escape.CooldownUntil, now + 0.15)
+            return
+        end
+        if now - pending.at < Escape.AnswerTimeout then
+            return
+        end
+        Escape.Pending = nil
+        Escape.Unanswered = Escape.Unanswered + 1
+        if Escape.Unanswered >= 2 then
+            Escape.Unanswered = 0
+            Escape.MethodIndex = Escape.MethodIndex % #Escape.Methods + 1
+            Escape.note("metodo", "os contadores não mudaram depois de 2 cliques: trocando o método de clique para \"" .. Escape.Methods[Escape.MethodIndex] .. "\".", true)
+        end
+        return
+    end
+
+    if now < Escape.CooldownUntil then
+        return
+    end
+    local reach = Escape.Tolerance
+    if math.abs(velocity) < 5 then
+        reach = Escape.StillReach
+    end
+    if math.abs(offset) > half * Escape.InsideLimit or math.abs(offset + velocity * Escape.Latency) > half * reach then
+        return
+    end
+
+    local rawPoint = Vector2.new(markerX, zone.AbsolutePosition.Y + zone.AbsoluteSize.Y / 2)
+    local screenPoint = rawPoint
+    local screenGui = zone:FindFirstAncestorWhichIsA("ScreenGui")
+    if screenGui and not screenGui.IgnoreGuiInset then
+        screenPoint = rawPoint + GuiService:GetGuiInset()
+    end
+    if Main and Main.Visible then
+        local position, size = Main.AbsolutePosition, Main.AbsoluteSize
+        if screenPoint.X >= position.X and screenPoint.X <= position.X + size.X and screenPoint.Y >= position.Y and screenPoint.Y <= position.Y + size.Y then
+            Escape.note("clique", "feche o menu do script: ele está por cima da barra do minigame e engole o clique.", true)
+            return
+        end
+    end
+
+    local hitsBefore, triesBefore = Escape.readCount(Escape.HitsLabel), Escape.readCount(Escape.TriesLabel)
+    local method = Escape.Methods[Escape.MethodIndex]
+    if not Escape.click(method, screenPoint, rawPoint) then
+        Escape.note("clique", "o método de clique \"" .. method .. "\" não está disponível ou falhou; tentando o próximo.", true)
+        Escape.MethodIndex = Escape.MethodIndex % #Escape.Methods + 1
+        Escape.CooldownUntil = now + 0.1
+        return
+    end
+    Escape.Clicks = Escape.Clicks + 1
+    Escape.CooldownUntil = now + Escape.Cooldown
+    if hitsBefore ~= nil or triesBefore ~= nil then
+        Escape.Pending = { hits = hitsBefore, tries = triesBefore, at = now, offset = offset, half = half, velocity = velocity }
+    end
+    print(string.format("[Aetheris ALGEMA] clique %d (%s): desvio %.0f px (meia-largura %.0f, velocidade %.0f px/s).", Escape.Clicks, method, offset, half, velocity))
+end
+
+-- Relatório da algema para o botão "Diagnóstico": o que o script enxerga do minigame agora, mais os elementos perto do texto
+-- (caminho, classe, posição, tamanho, cores) para eu ajustar o detector com dados reais.
+function Escape.diagnose()
+    local lines = { string.format("ALGEMA: %s | cliques enviados: %d (acertos vistos %d, erros vistos %d) | método: %s | VirtualInputManager: %s | getconnections: %s | firesignal: %s",
+        Config.Misc.AutoEscape and "ligado" or "DESLIGADO", Escape.Clicks, Escape.HitsSeen, Escape.MissesSeen, Escape.Methods[Escape.MethodIndex],
+        tostring(VirtualInputManager ~= nil), tostring(type(getconnections) == "function"), tostring(type(firesignal) == "function")) }
+    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local resistance = playerGui and playerGui:FindFirstChild("PrisonResistance")
+    if resistance then
+        local state = ""
+        if resistance:IsA("ScreenGui") then
+            state = resistance.Enabled and " (ligado)" or " (desligado)"
+        end
+        lines[#lines + 1] = string.format("PlayerGui.PrisonResistance: %s%s, %d descendentes", resistance.ClassName, state, #resistance:GetDescendants())
+    else
+        lines[#lines + 1] = "PlayerGui.PrisonResistance: não existe agora"
+    end
+    lines[#lines + 1] = string.format("remote Algemar: %s | eventos recebidos: %d", Escape.RemoteStatus, Escape.RemoteEvents)
+    local label, zone, marker, track, root = Escape.find()
+    if not label then
+        lines[#lines + 1] = "minigame: nenhum texto \"clique dentro da área\" ou \"acerte ... soltar\" visível agora. Abra o minigame e toque em Diagnóstico de novo."
+        return table.concat(lines, "\n")
+    end
+    lines[#lines + 1] = string.format("minigame: texto em %s", label:GetFullName())
+    if zone and (marker or track) then
+        local reference = "marcador " .. (marker and marker:GetFullName() or "ausente")
+        if not marker then
+            reference = "marcador estimado no centro da trilha " .. track:GetFullName()
+        end
+        lines[#lines + 1] = string.format("faixa: %s (%.0f px) | %s", zone:GetFullName(), zone.AbsoluteSize.X, reference)
+        local hitsLabel, triesLabel = Escape.findCounters(root, label.AbsolutePosition + label.AbsoluteSize / 2)
+        lines[#lines + 1] = string.format("contadores: ACERTOS %s | TENTATIVAS %s", hitsLabel and hitsLabel:GetFullName() or "não achei", triesLabel and triesLabel:GetFullName() or "não achei")
+    else
+        lines[#lines + 1] = "faixa verde NÃO reconhecida (ou sem marcador e sem trilha). Elementos perto do texto:"
+    end
+    for _, line in ipairs(Escape.dumpLines(label, 60)) do
+        lines[#lines + 1] = "  " .. line
+    end
+    return table.concat(lines, "\n")
+end
+
+-- Só escuta (não responde nem altera nada): MEDIDO no Explorer que existe ReplicatedStorage.Remotes.Events.Prison.Algemar com ícone de RemoteEvent.
+-- NÃO MEDIDO: se o servidor dispara esse evento para o cliente quando alguém algema ou segura você, e quais argumentos ele manda.
+-- Se disparar, o console mostra os argumentos e a busca do minigame é antecipada.
+function Escape.watchRemote()
+    task.spawn(function()
+        local ok, remote = pcall(function()
+            local remotes = game:GetService("ReplicatedStorage"):WaitForChild("Remotes", 15)
+            return remotes:WaitForChild("Events", 5):WaitForChild("Prison", 5):WaitForChild("Algemar", 5)
+        end)
+        if Unloaded then
+            return
+        end
+        if not ok or not remote then
+            Escape.RemoteStatus = "não achei ReplicatedStorage.Remotes.Events.Prison.Algemar"
+            return
+        end
+        if not remote:IsA("RemoteEvent") then
+            Escape.RemoteStatus = "Algemar é " .. remote.ClassName .. " (não observo; só RemoteEvent é escutado)"
+            return
+        end
+        Escape.RemoteStatus = "escutando Algemar (RemoteEvent)"
+        track(remote.OnClientEvent:Connect(function(...)
+            Escape.RemoteEvents = Escape.RemoteEvents + 1
+            Escape.ScanAt = 0
+            if not Config.Misc.AutoEscape then
+                return
+            end
+            local parts = {}
+            for index = 1, math.min(select("#", ...), 6) do
+                parts[#parts + 1] = string.sub(tostring((select(index, ...))), 1, 60)
+            end
+            print(string.format("[Aetheris ALGEMA] Algemar recebido (%d): %s", Escape.RemoteEvents, table.concat(parts, ", ")))
+        end))
+    end)
+end
+
+Escape.watchRemote()
+
+track(RunService.RenderStepped:Connect(function()
+    local ok, err = pcall(Escape.step)
+    if not ok then
+        Escape.note("erro", "erro no Auto sair da algema: " .. tostring(err), false)
+    end
+end))
+
 addSection(extrasPage, "Desempenho")
 addToggle(extrasPage, "Booster FPS", Config.Misc.BoosterFps, function(v)
     Config.Misc.BoosterFps = v
     setBooster(v)
 end, function() return Config.Misc.BoosterFps end)
-addNote(extrasPage, "Booster FPS: materiais lisos, sem texturas/decals, partículas, pós-efeitos e sombras; água simplificada e qualidade gráfica mínima. Ao desligar, tudo volta ao que era.")
 
 addSection(extrasPage, "Sessão")
 addToggle(extrasPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
@@ -4365,9 +6682,32 @@ addToggle(extrasPage, "Anti AFK", Config.Misc.AntiAfk, function(v)
     end
 end, function() return Config.Misc.AntiAfk end)
 
+addSection(extrasPage, "Passe livre")
+addToggle(extrasPage, "Passe livre", Config.Misc.PassLivre, function(v)
+    Movement.setPassLivre(v)
+end, function() return Config.Misc.PassLivre end)
+
+addSection(extrasPage, "Algema")
+addToggle(extrasPage, "Auto sair da algema", Config.Misc.AutoEscape, function(v)
+    Config.Misc.AutoEscape = v
+    Escape.reset()
+end, function() return Config.Misc.AutoEscape end)
+
+local diagnosisLabel = nil
+addButton(extrasPage, "Diagnóstico (porta e algema)", Theme.ElementHi, function()
+    local ok, report = pcall(function() return Movement.diagnosePassLivre() .. "\n" .. Escape.diagnose() end)
+    if not ok then
+        report = "erro no diagnóstico: " .. tostring(report)
+    end
+    print("[Aetheris DIAGNOSTICO]\n" .. report)
+    if diagnosisLabel and diagnosisLabel.Parent then
+        diagnosisLabel.Text = report
+    end
+end)
+diagnosisLabel = addNote(extrasPage, "")
+
 addSection(extrasPage, "Códigos")
 addButton(extrasPage, "Resgatar códigos", Theme.ElementHi, redeemAll)
-addNote(extrasPage, "Códigos: " .. table.concat(CODES, ", ") .. ".")
 
 local pathRow = makeRow(extrasPage, 40)
 local pathBox = new("TextBox", {
@@ -4383,7 +6723,7 @@ pathBox:GetPropertyChangedSignal("Text"):Connect(function()
 end)
 
 addButton(extrasPage, "Listar remotes (console)", Theme.ElementHi, listRemotes)
-extrasStatus = addNote(extrasPage, "Cada código é enviado ao remote de resgate do jogo, um por vez. Ainda não medi qual é esse remote: se o botão não achar sozinho, use \"Listar remotes\" e cole o caminho acima (ex.: ReplicatedStorage.Remotes.Codigo).")
+extrasStatus = addNote(extrasPage, "")
 
 end
 
@@ -4473,14 +6813,82 @@ local FloatButton = new("TextButton", {
     BorderSizePixel = 0, Parent = MenuGui,
 })
 new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = FloatButton })
-new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = FloatButton })
-onAccent(function() FloatButton.BackgroundColor3 = Palette.Accent end)
+do
+    local floatStroke = new("UIStroke", {
+        Color = Color3.new(1, 1, 1), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = FloatButton,
+    })
+    local floatGradient = new("UIGradient", { Parent = floatStroke })
+    onAccent(function() floatGradient.Color = Fx.borderColors() end)
+    Fx.loop(floatGradient, 4, { Rotation = 360 })
+    local ring = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(42, 42),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Parent = FloatButton,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+    local ringStroke = new("UIStroke", {
+        Thickness = 2, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = ring,
+    })
+    onAccent(function() ringStroke.Color = Palette.Accent end)
+    Fx.loop(ring, 1.8, { Size = UDim2.fromOffset(72, 72) }, Enum.EasingStyle.Quad)
+    Fx.loop(ringStroke, 1.8, { Transparency = 1 }, Enum.EasingStyle.Quad)
+    -- Logo "A" no lugar da letra (mesmo asset da tela de carregamento). Sem o asset, fica a letra "A" de antes.
+    local logoAsset = Fx.logoAsset()
+    if logoAsset then
+        local logoOk = pcall(function()
+            new("ImageLabel", {
+                Name = "Logo", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1, BorderSizePixel = 0,
+                Image = logoAsset, ScaleType = Enum.ScaleType.Fit, ZIndex = 2, Parent = FloatButton,
+            })
+        end)
+        if logoOk then
+            FloatButton.Text = ""
+            FloatButton.BackgroundColor3 = Color3.fromRGB(10, 9, 22)
+            FloatButton:SetAttribute("HasLogo", true)
+        end
+    end
+end
+onAccent(function()
+    if not FloatButton:GetAttribute("HasLogo") then
+        FloatButton.BackgroundColor3 = Palette.Accent
+    end
+end)
 local floatWasDragged = makeDraggable(FloatButton, FloatButton)
 FloatButton.Activated:Connect(function()
     if not floatWasDragged() then
         Main.Visible = not Main.Visible
     end
 end)
+
+-- Abertura animada: a cada vez que o menu aparece (e na primeira vez), zoom + varredura + título digitado + abas em cascata.
+do
+    local booted = false
+    local function playOpen()
+        Fx.playIntro()
+        if selectedTab and Tabs[selectedTab] then
+            Fx.pageIn(Tabs[selectedTab].page)
+        end
+    end
+    local function openEffects()
+        if not booted then
+            booted = true
+            task.spawn(function()
+                Fx.boot()
+                if Main.Visible and not Unloaded then
+                    playOpen()
+                end
+            end)
+            return
+        end
+        playOpen()
+    end
+    track(Main:GetPropertyChangedSignal("Visible"):Connect(function()
+        if Main.Visible then
+            openEffects()
+        end
+    end))
+    task.defer(openEffects)
+end
 
 -- ═══════════════════════════════════ 11. LIGAÇÕES FINAIS ═══════════════════════════════════
 
