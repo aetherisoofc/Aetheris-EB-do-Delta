@@ -1,7 +1,7 @@
 --[[
     Aetheris Community / EB do Delta  ·  1.0 (Beta)
     Info · Player (fly, walkspeed, pulo, gravidade, noclip) · Exercícios (polichinelos, flexões, barras: inicia pelo menu do jogo e responde sozinho aos botões Q/E no PC e Tap no celular)
-    · Home (Booster FPS, Anti AFK) · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Passe livre, Auto sair da algema, resgatar códigos) · Config (configurações salvas)
+    · Home (Booster FPS, Anti AFK) · Combate (ESP, Aimbot, Triggerbot, Hitbox, Armas, Loja) · Extras (Passe livre, Auto sair da algema, Camera Shake, resgatar códigos) · Config (configurações salvas)
 
     Sem dependências externas: toda a interface é feita com Instances.
     Menu: tecla configurável na aba Home (padrão RightShift, PC) ou botão flutuante "A".
@@ -17,12 +17,13 @@
         6b. Módulo Triggerbot
         7. Módulo Hitbox (peça local sempre no tronco; "Área" Corpo/Cabeça: raycasts do jogo que acertam a peça
             são devolvidos com a parte real escolhida, via hook de __namecall; ver Hitbox.ensureHook)
-        7b. Módulo Armas (sem recoil, munição infinita, auto recarregar, recarga rápida)
+        7b. Módulo Armas (sem recoil, munição infinita)
         7c. Módulo Loja (comprar, equipar e desequipar armas pelo serviço de loja do jogo)
         7e. Booster FPS e Anti AFK
         7f. Configurações salvas (arquivos do executor)
         7g. Módulo Exercícios (clica no botão do exercício no menu do jogo e responde aos botões Q/E/Tap sem pular nenhum;
-            "Fazer em quantidade": faz N repetições e desativa sozinho)
+            "Parar ao atingir o limite": faz N repetições e desativa sozinho;
+            v1.9.47: card "Contador de repetições" na aba Exercícios com contagem ao vivo e limite; botão "Fazer em quantidade" removido)
         8. Módulo Player
         9. Descarregamento
        10. Interface (hub: abas Home, Player, Exercícios, Combate, Extras e Config)
@@ -48,6 +49,8 @@
         na mão uma das armas permitidas (Aim.isTargetAllowed, seção 6). Time não reconhecido: vale a regra acima.
 
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
+        Dispositivo (aba Home, Perfil): lido do UserInputService ao executar (Keyboard/Mouse/Touch/Gamepad). NÃO VERIFICADO em aparelho real; tablet com toque aparece como Celular.
+        Camera Shake (Extras): NÃO VERIFICADO NO JOGO qual mecanismo gera o tremor. Zera Humanoid.CameraOffset; tremor escrito direto em Camera.CFrame não é coberto.
         Passe livre (v1.9.43): a porta é Workspace.Map.Doors.PortaVIP (MEDIDO no print do Dex em 08/12/2026: nome com "IP" maiúsculo, ícone de Model).
         Até a v1.9.42 o caminho dizia "PortaVip" e FindFirstChild diferencia maiúsculas, então a porta provavelmente nunca era achada (causa provável, NÃO confirmada no jogo).
         NÃO MEDIDO: as peças dentro da PortaVIP e as distâncias (Movement.PassLivre.EngageDistance/ReleaseDistance, estimativas).
@@ -65,16 +68,33 @@
         (estimativas; a simulação com a faixa medida acertou em 60, 30 e 20 quadros/s).
         Remote Algemar (ReplicatedStorage.Remotes.Events.Prison.Algemar, MEDIDO no Explorer): o script só escuta OnClientEvent e imprime os argumentos no console
         ([Aetheris ALGEMA]); NÃO MEDIDO se o servidor dispara esse evento para você nem com quais argumentos.
-        Config.Weapon.*Patterns, Config.Weapon.ReloadKey,
+        Config.Weapon.*Patterns,
         Loja (seção 7c): ItemShopService e o módulo Items vêm do script que você enviou; não testados neste hub.
         detecção do shift lock (MouseBehavior == LockCenter) usada pelo triggerbot,
         funções de arquivo do executor (writefile/readfile/isfile/isfolder/makefolder/listfiles/delfile),
         TeamCheck, v1.9.21: as tags [mf]/"máfia"/"mafia" (Team.Name do time da Máfia) NÃO foram medidas; confirme com
         print(game.Players.LocalPlayer.Team.Name) estando na Máfia.
         Exercícios: classe/caminho do botão de resposta (Q/E/Tap), janela de tempo em que o jogo aceita o acerto,
-        Config.Exercise.BaseAnswerSeconds e StableSeconds (NÃO CALIBRADOS; ver seção 7g),
-        Exercícios "Fazer em quantidade": SUPOSIÇÃO de que 1 repetição = 1 botão respondido pelo script (não medido).
-        Exercícios, v1.9.20: Config.Exercise.MinAnswerSeconds (0,16 s) NÃO CALIBRADO; ver o vídeo 20261206_194819.mp4 abaixo.
+        Config.Exercise.DelayMs, MinAnswerSeconds e StableSeconds (NÃO CALIBRADOS; ver seção 7g),
+        Exercícios "Parar ao atingir o limite" (contador): SUPOSIÇÃO de que 1 repetição = 1 botão respondido pelo script (não medido).
+        Exercícios, v1.9.48, MEDIDO no vídeo 20261210_2149239017889931209477115.mp4 e no print do painel: com o Delay no máximo
+        da v1.9.47 (100 ms sozinho) o script contou 40 respostas e o jogo só 27 (o painel mostra "Contagem: 27"; o número acima
+        do boneco também). O boneco fazia 2 ou 3 movimentos e o jogo contava 1. A contagem exibida agora é a do jogo.
+        v1.9.49: relato do usuário: com a espera pela contagem do jogo (v1.9.48) o ritmo era o mesmo em qualquer Delay e havia
+        pausas entre as repetições; a espera foi removida.
+        v1.9.50/1.9.51, MEDIDO nos vídeos 1000193246.mp4 e 1000193254.mp4 (captura ~30 quadros/s, nenhum congelamento de quadro):
+        quase todas as respostas contaram (contador 128 -> 164 com ~38 respostas), mas bolinhas ficaram pretas, sem resposta, por 0,4 a 1 s e
+        os intervalos entre respostas chegaram a 1,1 a 1,8 s. A v1.9.50 só varria a interface depois de 1 s parado e piorou isso (vídeo 2).
+        CAUSA PROVÁVEL, NÃO CONFIRMADA: o DescendantAdded não entrega algumas bolinhas e elas só são achadas pela varredura.
+        v1.9.51: ao achar por varredura um botão Q/E/Tap, o ScreenGui dele é aprendido e varrido a cada 0,05 s (Roots/RootInterval);
+        o status mostra "achados por varredura" e "telas aprendidas". Delay de 1 a 200 ms (resposta = MinAnswerSeconds + Delay).
+        v1.9.52: aba Home, seção "Servidores" (Rejoin, Hop, Server Full e Empty Server). Usa a API pública games.roblox.com e
+        TeleportService:TeleportToPlaceInstance. NÃO TESTADO no jogo nem no seu executor (função HTTP, limite 429 e teleporte não medidos).
+        NÃO MEDIDO: onde fica o texto do número acima do boneco (procurado em BillboardGui do personagem) e quanto o jogo
+        demora para contar uma repetição depois da resposta.
+        Exercícios, v1.9.47, MEDIDO no vídeo 20261210_2137467611368718180492946.mp4: o painel "ATIVIDADES FÍSICAS" mostra
+        "Contagem: N" e "Tempo: Ns" com PARAR e PAUSAR; PARAR volta à lista (Polichinelos/Flexões/Barras) e depois o painel some;
+        fechar pelo X NÃO para o exercício. A contagem do script zera quando "Contagem:" some com o título ainda na tela.
         Extras (resgatar códigos), NÃO MEDIDO: qual RemoteEvent/RemoteFunction resgata código, o formato do argumento (assumido:
         um único string com o código) e a resposta do servidor. Sem caminho informado na aba, o script só usa um remote de
         ReplicatedStorage cujo nome contenha code/codigo/resgat/redeem/cupom (palpite) e só se for exatamente um.
@@ -173,6 +193,13 @@ local Config = {
         -- Deslocamento do centro (pixels), caso a mira da arma não esteja exatamente no centro.
         CenterOffset   = Vector2.new(0, 0),
     },
+    Silent = {
+        Enabled   = false,
+        Fov       = 20,                        -- graus: ângulo máximo entre a mira do jogo e o alvo (fixo, sem controle no menu)
+        Head      = true,                      -- true: cabeça; false: tronco (fixo)
+        WallCheck = true,                      -- só escolhe alvo que a bala alcança (fixo)
+        Priority  = "Angle",                   -- "Angle", "Distance" ou "Health" (fixo)
+    },
     Trigger = {
         Enabled     = false,
         DelayMs     = 50,                      -- 1 a 200 ms
@@ -190,10 +217,6 @@ local Config = {
     Weapon = {
         NoRecoil     = false,
         InfiniteAmmo = false,
-        AutoReload   = false,
-        ReloadAt     = 1,                      -- 1 a 50: recarrega quando restar este número de balas (ou menos) no pente
-        FastReload       = false,
-        FastReloadFactor = 2,                  -- fixo (2x o normal): divide o tempo de recarga / multiplica a velocidade da animação
         AmmoValue    = 999999,
         -- Varredura das armas (Tools na mochila/personagem): valores numéricos, atributos e
         -- tabelas de ModuleScripts cujo nome contém algum padrão abaixo. NÃO MEDIDO neste jogo:
@@ -202,29 +225,20 @@ local Config = {
         RecoilPatterns  = { "recoil" },
         AmmoPatterns    = { "ammo", "clip", "magazine" },
         AmmoExclude     = { "pershot", "perclick", "cost", "type", "name", "damage" },
-        ReservePatterns = { "reserve", "total", "stored", "spare", "max", "size", "capacity" },   -- não contam como pente atual
-        -- NÃO MEDIDO: nomes de valores de tempo de recarga e de animações de recarga neste jogo.
-        ReloadTimePatterns = { "reloadtime", "reload_time", "reloadduration", "reloaddelay", "reloadcooldown" },
-        ReloadAnimPatterns = { "reload", "recarreg" },
-        ReloadKey       = Enum.KeyCode.R,      -- SUPOSIÇÃO: tecla de recarregar do jogo
-        ReloadCooldown  = 0.35,                -- segundos entre tentativas
     },
     Exercise = {
         Enabled  = false,                      -- não é salvo nas configurações: nunca inicia sozinho ao executar
         Type     = nil,                        -- "JumpingJack", "PushUp" ou "PullUp"; nil = nenhum escolhido
-        Reps     = 10,                         -- quantidade escolhida na barra "Fazer em quantidade" (0 a 1000); não é salva
-        -- Velocidade de 0,0 a 1,0, igual para todos os exercícios. 0,0 = normal. Quanto maior, mais cedo o script
-        -- pede para responder depois que o botão aparece: atraso = BaseAnswerSeconds / (1 + Speed), mas nunca menor
-        -- que MinAnswerSeconds (v1.9.20), então com os valores atuais todas as velocidades respondem em 0,16 s.
-        Speed    = 0.0,
-        -- Atraso da resposta com velocidade 0,0, contado desde que a bolinha aparece. MEDIDO no vídeo (aproximado): a
-        -- bolinha fica ~0,4 s na tela, então o atraso precisa ser bem menor que isso (0,16 s a 0,08 s com a velocidade).
-        -- Era 0,5 s até a 1.9.17 e 0,25 s na 1.9.18. NÃO CALIBRADO: a janela em que o jogo aceita o acerto não foi medida.
-        BaseAnswerSeconds = 0.16,
-        -- Menor atraso que o script aceita entre a bolinha aparecer e a resposta (v1.9.20). Antes disso a velocidade 0,2
-        -- (0,133 s) e acima fazia o boneco se mexer sem a repetição contar. 0,16 s é o atraso da velocidade 0,0, que
-        -- funcionava; no vídeo 20261206_194819.mp4 respostas com ~0,13 s contaram 4 de 6 vezes e com ~0,17 s 1 de 1.
-        -- NÃO CALIBRADO: o corte real do jogo não foi medido (sobe para 0.20 se ainda falhar).
+        Reps     = 10,                         -- quantidade escolhida na barra "Fazer em quantidade" / caixa "Limite" (0 a 1000); não é salva
+        LimitEnabled = false,                  -- v1.9.47: "Parar ao atingir o limite" (card Contador de repetições); não é salvo
+        -- v1.9.50: Delay de 1 a 200 ms (era 1 a 100 até a v1.9.49). Mais ms = repetições mais lentas; menos ms = mais rápidas.
+        -- v1.9.48: Delay de 1 a 100 ms, igual para todos os exercícios. É um tempo EXTRA somado a MinAnswerSeconds:
+        -- resposta = MinAnswerSeconds + DelayMs. Na v1.9.47 o Delay valia sozinho (podia responder em 1 ms) e, com 100 ms,
+        -- o boneco fazia 2 ou 3 movimentos por repetição contada (40 respondidos pelo script, 27 contados pelo jogo).
+        -- CAUSA PROVÁVEL, NÃO CONFIRMADA NO JOGO: o jogo recusa respostas rápidas demais (ver as medidas no cabeçalho).
+        DelayMs  = 1,
+        -- Menor atraso entre a bolinha aparecer e a resposta. 0,16 s é o atraso que funcionava até a v1.9.46 (no vídeo
+        -- 20261206_194819.mp4 respostas com ~0,13 s contaram 4 de 6 vezes e com ~0,17 s 1 de 1). NÃO CALIBRADO.
         MinAnswerSeconds = 0.16,
         -- Tempo que o texto do botão precisa ficar igual antes de o script responder (evita apertar a letra antiga
         -- quando o jogo troca Q por E no mesmo botão). NÃO CALIBRADO.
@@ -255,6 +269,7 @@ local Config = {
         AntiAfk    = false,
         PassLivre  = false,                    -- v1.9.38: noclip automático ao encostar na PortaVIP e desligado ao passar
         AutoEscape = false,                    -- v1.9.42: clica sozinho no minigame da algema (confere pelos contadores)
+        NoCameraShake = false,                 -- Extras > Camera Shake: ligado zera o tremor de tela (Humanoid.CameraOffset)
     },
 }
 
@@ -285,7 +300,7 @@ local Palette = {
     -- Fixas: a barra de vida vai de verde (cheia) a vermelho (vazia); destaque do menu.
     HealthFull = Color3.fromRGB(70, 255, 120),
     HealthLow  = Color3.fromRGB(255, 70, 70),
-    Accent     = Color3.fromRGB(122, 92, 255),
+    Accent     = Color3.fromRGB(150, 96, 255),
 }
 
 -- ═══════════════════════ 3. INFRAESTRUTURA (CONEXÕES, GUI RAIZ) ═══════════════════════
@@ -1562,16 +1577,16 @@ local function diagnosePlayers()
     end
 end
 
--- ═══════════ 7b. MÓDULO ARMAS (SEM RECOIL, MUNIÇÃO INFINITA, AUTO RECARREGAR, RECARGA RÁPIDA) ═══════════
--- Varre as Tools do jogador (mochila e personagem) atrás de valores com nome parecido com recoil/munição/
--- tempo de recarga: NumberValue/IntValue/Vector3Value, atributos e tabelas retornadas por ModuleScripts
+-- ═══════════ 7b. MÓDULO ARMAS (SEM RECOIL, MUNIÇÃO INFINITA) ═══════════
+-- Varre as Tools do jogador (mochila e personagem) atrás de valores com nome parecido com recoil/munição:
+-- NumberValue/IntValue/Vector3Value, atributos e tabelas retornadas por ModuleScripts
 -- (via require). Guarda o valor original e devolve ao desligar. Só afeta o cliente: se o servidor controla a
--- munição ou o tempo de recarga, ele continua valendo lá. Não verificado neste jogo.
+-- munição, ela continua valendo lá. Não verificado neste jogo.
 
-local nameMatches, restoreWeapons, resetWeaponScan, stepWeapons, stepAutoReload, stepFastReloadAnim   -- exportados do bloco abaixo
+local nameMatches, restoreWeapons, resetWeaponScan, stepWeapons   -- exportados do bloco abaixo
 
 do
-local Weapons = { Slots = setmetatable({}, { __mode = "k" }), LastReload = 0 }
+local Weapons = { Slots = setmetatable({}, { __mode = "k" }) }
 
 local MAX_SLOTS_PER_TOOL = 200
 local MAX_INSTANCES_PER_TOOL = 300
@@ -1589,9 +1604,6 @@ end
 
 local function classifyName(name, inheritedTag)
     local tag = inheritedTag
-    if nameMatches(name, Config.Weapon.ReloadTimePatterns) then
-        return "reloadtime"
-    end
     if nameMatches(name, Config.Weapon.RecoilPatterns) then
         tag = "recoil"
     elseif nameMatches(name, Config.Weapon.AmmoPatterns) then
@@ -1618,12 +1630,8 @@ local function addSlot(slots, tag, name, getter, setter)
     if tag == "recoil" and kind ~= "number" and kind ~= "Vector3" and kind ~= "Vector2" then
         return
     end
-    if tag == "reloadtime" and (kind ~= "number" or value <= 0) then
-        return
-    end
     slots[#slots + 1] = {
         tag = tag, name = name, get = getter, set = setter, original = value, patched = false,
-        isMagazine = (tag == "ammo") and not nameMatches(name, Config.Weapon.ReservePatterns),
     }
 end
 
@@ -1695,18 +1703,15 @@ local function ensureSlots(tool)
             end
         end)
         Weapons.Slots[tool] = slots
-        -- Diagnóstico: mostra se a arma expõe o pente e o tempo de recarga (sem eles, as duas funções não têm em que agir).
-        local magazines, reloadTimes = {}, {}
+        -- Diagnóstico: mostra se a arma expõe a munição (sem ela, a munição infinita não tem em que agir).
+        local ammoSlots = {}
         for _, slot in ipairs(slots) do
-            if slot.isMagazine then
-                magazines[#magazines + 1] = slot.name .. "=" .. tostring(slot.original)
-            elseif slot.tag == "reloadtime" then
-                reloadTimes[#reloadTimes + 1] = slot.name .. "=" .. tostring(slot.original)
+            if slot.tag == "ammo" then
+                ammoSlots[#ammoSlots + 1] = slot.name .. "=" .. tostring(slot.original)
             end
         end
-        print(string.format("[Aetheris ARMA] %s | pente: %s | tempo de recarga: %s", tool.Name,
-            #magazines > 0 and table.concat(magazines, ", ") or "NÃO ACHADO",
-            #reloadTimes > 0 and table.concat(reloadTimes, ", ") or "NÃO ACHADO"))
+        print(string.format("[Aetheris ARMA] %s | munição: %s", tool.Name,
+            #ammoSlots > 0 and table.concat(ammoSlots, ", ") or "NÃO ACHADO"))
     end)
     return nil
 end
@@ -1753,8 +1758,7 @@ end
 function stepWeapons()
     local wantRecoil = Config.Weapon.NoRecoil
     local wantAmmo = Config.Weapon.InfiniteAmmo
-    local wantFast = Config.Weapon.FastReload
-    if wantRecoil or wantAmmo or wantFast or Config.Weapon.AutoReload then
+    if wantRecoil or wantAmmo then
         for _, tool in ipairs(collectTools()) do
             ensureSlots(tool)
         end
@@ -1763,7 +1767,6 @@ function stepWeapons()
         if slots then
             for _, slot in ipairs(slots) do
                 local wanted = (slot.tag == "recoil" and wantRecoil) or (slot.tag == "ammo" and wantAmmo)
-                    or (slot.tag == "reloadtime" and wantFast)
                 if wanted then
                     local target = Config.Weapon.AmmoValue
                     if slot.tag == "recoil" then
@@ -1775,8 +1778,6 @@ function stepWeapons()
                         else
                             target = 0
                         end
-                    elseif slot.tag == "reloadtime" then
-                        target = slot.original / math.max(Config.Weapon.FastReloadFactor, 1)
                     end
                     local ok, current = pcall(slot.get)
                     if ok and current ~= target then
@@ -1792,88 +1793,6 @@ function stepWeapons()
     end
 end
 
-local function pressReloadKey()
-    if not VirtualInputManager then
-        return
-    end
-    local key = Config.Weapon.ReloadKey
-    pcall(function() VirtualInputManager:SendKeyEvent(true, key, false, game) end)
-    task.delay(0.05, function()
-        pcall(function() VirtualInputManager:SendKeyEvent(false, key, false, game) end)
-    end)
-end
-
--- Decide se aperta R para este slot de pente (v1.9.45). Com o limite alto (ex.: 50 num pente de 30), "valor <= limite"
--- é verdade até com o pente cheio, então:
---   · se o valor subiu, houve recarga: o novo valor é guardado como pente cheio e não recarrega nele;
---   · antes de conhecer o pente cheio, o mesmo valor (acima de 0) recebe no máximo 2 tentativas, 3 s entre elas.
--- Com 0 balas continua tentando a cada ReloadCooldown.
-local function shouldReload(slot, value, threshold, now)
-    if value ~= slot.lastValue then
-        if slot.lastValue and value > slot.lastValue then
-            slot.fullValue = value
-        end
-        slot.lastValue, slot.attempts, slot.triedAt = value, 0, nil
-    end
-    if value <= 0 then
-        return true
-    end
-    if value > threshold or (slot.fullValue and value >= slot.fullValue) then
-        return false
-    end
-    if slot.attempts >= 2 or (slot.triedAt and now - slot.triedAt < 3) then
-        return false
-    end
-    return true
-end
-
--- Recarrega quando o pente (slot de munição que não é reserva/máximo) chega ao número escolhido na barra.
-function stepAutoReload()
-    if not Config.Weapon.AutoReload or not Aim.WindowFocused then
-        return
-    end
-    if UserInputService:GetFocusedTextBox() then
-        return
-    end
-    local character = LocalPlayer.Character
-    local tool = character and character:FindFirstChildOfClass("Tool")
-    local slots = tool and Weapons.Slots[tool]
-    if not slots then
-        return
-    end
-    local now = os.clock()
-    local ready = now - Weapons.LastReload >= Config.Weapon.ReloadCooldown
-    for _, slot in ipairs(slots) do
-        if slot.isMagazine then
-            local ok, value = pcall(slot.get)
-            -- shouldReload roda mesmo durante o cooldown para não perder a subida do valor.
-            if ok and type(value) == "number" and shouldReload(slot, value, Config.Weapon.ReloadAt, now) and ready then
-                slot.attempts, slot.triedAt = slot.attempts + 1, now
-                Weapons.LastReload = now
-                pressReloadKey()
-                return
-            end
-        end
-    end
-end
-
--- Recarga rápida (animação): acelera a faixa de animação de recarga que estiver tocando.
--- Não muda o tempo real se o jogo controlar a recarga por temporizador.
-function stepFastReloadAnim()
-    if not Config.Weapon.FastReload then
-        return
-    end
-    local _, humanoid = getLiveCharacter(LocalPlayer)
-    local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
-    if not animator then
-        return
-    end
-    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-        if nameMatches(track.Name, Config.Weapon.ReloadAnimPatterns) then
-            track:AdjustSpeed(Config.Weapon.FastReloadFactor)
-        end
-    end
-end
 end
 
 -- ═════════════════════════════ 7c. MÓDULO LOJA (COMPRAR, EQUIPAR E DESEQUIPAR ARMAS) ═════════════════════════════
@@ -2235,6 +2154,252 @@ function Shop.unequipAll()
     end)
 end
 
+-- ═══════════════════════════ 7d. SILENT AIM (WEAPONCONTROLLER:DISPARARSEGURO) ═══════════════════════════
+-- Portado do script peito_de_almondega. Fatos do jogo medidos lá, NÃO remedidos aqui: todo tiro passa por
+-- WeaponController:DispararSeguro(origem, direção) (tabela do jogo achada com getgc); o silent troca só a direção por uma
+-- até o alvo dentro do FOV, num campo da própria instância. Alvo permitido = Aim.isTargetAllowed (regra do TeamCheck).
+-- FOV, parte, parede e prioridade ficam fixos em Config.Silent (sem controles no menu). Exige getgc.
+
+Aim.Silent = { Controller = nil, LastScan = 0, Installed = nil, Params = nil, LastWarnText = nil }
+
+do
+local Silent = Aim.Silent
+
+function Silent.warn(text, detail)
+    if text ~= Silent.LastWarnText then
+        Silent.LastWarnText = text
+        warn("[Aetheris SILENT] " .. text .. (detail ~= nil and (": " .. tostring(detail)) or ""))
+    end
+end
+
+function Silent.part(character, head)
+    local part
+    if head then
+        part = character:FindFirstChild("Head")
+    else
+        part = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+            or character:FindFirstChild("HumanoidRootPart")
+    end
+    if part and part:IsA("BasePart") then
+        return part
+    end
+    return nil
+end
+
+function Silent.isController(obj)
+    if type(obj) ~= "table" then
+        return false
+    end
+    local context, controllers = rawget(obj, "Context"), rawget(obj, "Controllers")
+    if type(context) ~= "table" or type(controllers) ~= "table" then
+        return false
+    end
+    local fireEvent = rawget(context, "FireEvent")
+    if typeof(fireEvent) ~= "Instance" or fireEvent.Name ~= "Fire" then
+        return false
+    end
+    local okMeta, meta = pcall(getmetatable, obj)
+    if not okMeta or type(meta) ~= "table" then
+        return false
+    end
+    return type(rawget(meta, "FireAction")) == "function" and type(rawget(meta, "DispararSeguro")) == "function"
+end
+
+function Silent.alive(controller)
+    local context = rawget(controller, "Context")
+    if type(context) ~= "table" then
+        return false
+    end
+    local humanoid = context.Humanoid
+    return typeof(humanoid) == "Instance" and humanoid.Parent ~= nil
+end
+
+-- Devolve o controlador, ou nil e o motivo (nil sem motivo = varredura em espera por até 2 s).
+function Silent.find()
+    local current = Silent.Controller
+    if current then
+        if Silent.alive(current) then
+            return current
+        end
+        Silent.Controller = nil
+    end
+    if os.clock() - Silent.LastScan < 2 then
+        return nil
+    end
+    Silent.LastScan = os.clock()
+    if type(getgc) ~= "function" then
+        return nil, "sem getgc neste executor"
+    end
+    local ok, objects = pcall(getgc, true)
+    if not ok or type(objects) ~= "table" then
+        return nil, "getgc falhou"
+    end
+    local fallback = nil
+    for _, obj in ipairs(objects) do
+        if Silent.isController(obj) and Silent.alive(obj) then
+            local character = LocalPlayer.Character
+            if character and obj.Context.Humanoid:IsDescendantOf(character) then
+                Silent.Controller = obj
+                return obj
+            end
+            fallback = fallback or obj
+        end
+    end
+    Silent.Controller = fallback
+    if fallback then
+        return fallback
+    end
+    return nil, "WeaponController não encontrado"
+end
+
+function Silent.pick(controller, origin, direction)
+    local mods = Config.Silent
+    local context = rawget(controller, "Context")
+    if type(context) ~= "table" then
+        return nil
+    end
+    local stats = context.GunStats
+    local gameParams = context.ExcludeParams
+    if type(stats) ~= "table" or typeof(gameParams) ~= "RaycastParams" then
+        return nil
+    end
+    local directionLength = direction.Magnitude
+    if directionLength < 0.001 or directionLength ~= directionLength or origin.Magnitude ~= origin.Magnitude then
+        return nil
+    end
+    local base = direction.Unit
+    local range = tonumber(stats.Range) or 1000
+
+    -- mesmo filtro e grupo de colisão do raycast da bala (CreateProjectile)
+    local params = Silent.Params
+    if not params then
+        params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        Silent.Params = params
+    end
+    local filter = {}
+    if typeof(context.Character) == "Instance" then
+        filter[#filter + 1] = context.Character
+    end
+    if typeof(context.InvisibleParts) == "Instance" then
+        filter[#filter + 1] = context.InvisibleParts
+    end
+    params.FilterDescendantsInstances = filter
+    params.CollisionGroup = gameParams.CollisionGroup
+
+    local bestPlayer, bestPart, bestScore = nil, nil, math.huge
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other ~= LocalPlayer and Aim.isTargetAllowed(other) then
+            local character, humanoid = getLiveCharacter(other)
+            local part = character and Silent.part(character, mods.Head)
+            if part then
+                local offset = part.Position - origin
+                local distance = offset.Magnitude
+                if distance > 0.001 and distance <= range then
+                    local angle = math.deg(math.acos(math.clamp(base:Dot(offset.Unit), -1, 1)))
+                    if angle <= mods.Fov then
+                        local score = angle
+                        if mods.Priority == "Distance" then
+                            score = distance
+                        elseif mods.Priority == "Health" then
+                            score = humanoid.Health
+                        end
+                        if score < bestScore then
+                            local visible = true
+                            if mods.WallCheck then
+                                local result = workspace:Raycast(origin, offset.Unit * (distance + 2), params)
+                                visible = result ~= nil and result.Instance:IsDescendantOf(character)
+                            end
+                            if visible then
+                                bestPlayer, bestPart, bestScore = other, part, score
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestPlayer, bestPart
+end
+
+-- Nova direção (Vector3 unitário) até o alvo escolhido, ou nil para manter a mira original.
+function Silent.direction(controller, origin, direction)
+    local _, part = Silent.pick(controller, origin, direction)
+    if not part then
+        return nil
+    end
+    return (part.Position - origin).Unit
+end
+
+function Silent.uninstall()
+    local installed = Silent.Installed
+    if not installed then
+        return
+    end
+    Silent.Installed = nil
+    if rawget(installed.controller, "DispararSeguro") == installed.wrapper then
+        installed.controller.DispararSeguro = nil
+    end
+end
+
+function Silent.install(controller)
+    local installed = Silent.Installed
+    if installed and installed.controller == controller then
+        return
+    end
+    Silent.uninstall()
+    local okMeta, meta = pcall(getmetatable, controller)
+    local original = okMeta and type(meta) == "table" and rawget(meta, "DispararSeguro") or nil
+    if type(original) ~= "function" then
+        Silent.warn("DispararSeguro não encontrado")
+        return
+    end
+    local record = { controller = controller }
+    -- Wrapper antigo que o jogo ainda referencie (após uninstall) só repassa ao original.
+    local function wrapper(self, origin, direction, ...)
+        local newDirection = nil
+        if Silent.Installed == record and Config.Silent.Enabled
+            and typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
+            local ok, result = pcall(Silent.direction, self, origin, direction)
+            if ok then
+                newDirection = result
+            else
+                Silent.warn("falhou", result)
+            end
+        end
+        return original(self, origin, newDirection or direction, ...)
+    end
+    record.wrapper = wrapper
+    local okSet, errSet = pcall(function() controller.DispararSeguro = wrapper end)
+    if not okSet then
+        Silent.warn("não consegui instalar o wrapper", errSet)
+        return
+    end
+    Silent.Installed = record
+end
+
+-- Chamado a cada quadro (RenderStepped, seção 11).
+function Silent.step()
+    local ok, err = pcall(function()
+        if not Config.Silent.Enabled then
+            Silent.uninstall()
+            return
+        end
+        local controller, reason = Silent.find()
+        if not controller then
+            if reason then
+                Silent.warn(reason)
+            end
+            return
+        end
+        Silent.install(controller)
+    end)
+    if not ok then
+        Silent.warn("erro", err)
+    end
+end
+end
+
 -- ═══════════════════════════ 7e. BOOSTER FPS E ANTI AFK ═══════════════════════════
 -- Booster FPS: reduz o custo de renderização no cliente (materiais lisos, sem texturas/decals, sem partículas,
 -- sem pós-efeitos, sem sombras, água simplificada e qualidade gráfica mínima). Todo valor alterado é guardado
@@ -2441,9 +2606,9 @@ end
 -- sozinha ao executar o script. Só os valores do Schema são lidos e cada um é validado (tipo, faixa, opção).
 -- Não verificado neste jogo: depende de writefile/readfile/isfile/isfolder/makefolder do executor
 -- (listfiles para a lista, delfile para excluir).
--- A velocidade dos exercícios mudou de escala na 1.9.12 (0,0 = normal; antes 1,0 = normal): arquivos salvos
--- sem "exerciseSpeedScale = 2" não restauram a velocidade. Chaves antigas que não estão mais no Schema
--- (ex.: Exercise.AnswerDelaySeconds, Exercise.HitShrink) são simplesmente ignoradas ao carregar.
+-- v1.9.47: a Velocidade dos exercícios (Exercise.Speed) virou Delay em ms (Exercise.DelayMs). Chaves antigas que não
+-- estão mais no Schema (ex.: Exercise.Speed, Exercise.AnswerDelaySeconds, Exercise.HitShrink) são simplesmente
+-- ignoradas ao carregar.
 
 local Persist, fsReady   -- exportados do bloco abaixo
 
@@ -2461,17 +2626,17 @@ local Schema = {
     { "Trigger", "Origin", "enum", { "Mouse", "Center" } },
     { "Hitbox", "Enabled", "bool" }, { "Hitbox", "Size", "num", 2, 15 }, { "Hitbox", "Transparency", "num", 0, 1 },
     { "Hitbox", "Shape", "enum", { "Block", "Ball" } }, { "Hitbox", "DamagePart", "enum", { "Body", "Head" } },
-    { "Weapon", "NoRecoil", "bool" }, { "Weapon", "InfiniteAmmo", "bool" }, { "Weapon", "AutoReload", "bool" },
-    { "Weapon", "FastReload", "bool" }, { "Weapon", "ReloadAt", "num", 1, 50 },
-    -- Exercícios: só o tipo e a velocidade são salvos; "Enabled" nunca é restaurado (não inicia sozinho).
+    { "Weapon", "NoRecoil", "bool" }, { "Weapon", "InfiniteAmmo", "bool" },
+    -- Exercícios: só o tipo e o delay são salvos; "Enabled" nunca é restaurado (não inicia sozinho).
     { "Exercise", "Type", "enum", { "JumpingJack", "PushUp", "PullUp" } },
-    { "Exercise", "Speed", "num", 0, 1 },
+    { "Exercise", "DelayMs", "num", 1, 200 },
     { "Player", "FlyEnabled", "bool" }, { "Player", "FlySpeed", "num", 1, 100 },
     { "Player", "WalkSpeedEnabled", "bool" }, { "Player", "WalkSpeed", "num", 1, 100 },
     { "Player", "JumpEnabled", "bool" }, { "Player", "JumpPower", "num", 1, 100 },
     { "Player", "GravityEnabled", "bool" }, { "Player", "Gravity", "num", 0, 100 },
     { "Player", "InfiniteJump", "bool" }, { "Player", "Noclip", "bool" },
     { "Misc", "BoosterFps", "bool" }, { "Misc", "AntiAfk", "bool" }, { "Misc", "PassLivre", "bool" }, { "Misc", "AutoEscape", "bool" },
+    { "Misc", "NoCameraShake", "bool" },
 }
 local PALETTE_KEYS = { "Esp", "Fov", "Hitbox" }
 local MAX_CONFIG_BYTES = 65536
@@ -2529,9 +2694,6 @@ local function applyConfigData(data)
     for _, entry in ipairs(Schema) do
         local section, key, kind = entry[1], entry[2], entry[3]
         local value = data.values[section .. "." .. key]
-        if section == "Exercise" and key == "Speed" and data.exerciseSpeedScale ~= 2 then
-            value = nil   -- arquivo antigo: 1,0 era o normal; na escala nova viraria 3x mais rápido
-        end
         if value ~= nil then
             local good = nil
             if kind == "bool" then
@@ -2608,7 +2770,7 @@ function Persist.Save(rawName)
         palette[key] = colorName(Palette[key])
     end
     local okEncode, json = pcall(function()
-        return HttpService:JSONEncode({ format = 1, values = values, palette = palette, menuKey = MenuKey.Name, exerciseSpeedScale = 2 })
+        return HttpService:JSONEncode({ format = 1, values = values, palette = palette, menuKey = MenuKey.Name })
     end)
     if not okEncode then
         return false, "Falha ao montar o arquivo: " .. tostring(json)
@@ -2751,8 +2913,9 @@ end
 --      RESCAN_SECONDS, para não perder botões que o evento não entregou).
 --   2. A cada quadro, cada texto visível cujo conteúdo (ContentText, sem marcação RichText) seja q, e ou tap vira
 --      uma "aparição" acompanhada em Exercise.Tracked.
---   3. Uma aparição é respondida exatamente uma vez, depois de BaseAnswerSeconds / (1 + Speed) desde que apareceu,
---      mas nunca antes de MinAnswerSeconds (v1.9.20) nem de StableSeconds com o texto igual.
+--   3. Uma aparição é respondida exatamente uma vez, depois de MinAnswerSeconds + DelayMs (v1.9.48) desde que
+--      apareceu, mas nunca antes de StableSeconds com o texto igual. v1.9.49: o script NÃO espera mais o jogo contar a
+--      resposta anterior (essa espera da v1.9.48 criava pausas e deixava o ritmo igual em qualquer Delay).
 --   4. Uma aparição vira "nova" quando o texto muda, o centro pula mais de PROMPT_JUMP_PIXELS ou o botão volta a
 --      crescer depois de já ter encolhido (o crescimento do início da vida do botão nunca conta). Sumir da tela
 --      também encerra a aparição. Não há mais limites de tempo para reativar.
@@ -2783,7 +2946,7 @@ EXERCISES = {
 local MAX_PROMPT_CANDIDATES = 4000
 local MAX_PROMPT_CHARS = 24
 local START_RETRY_SECONDS = 1
-local RESCAN_SECONDS = 0.4   -- era 1,5 s até a 1.9.17; custo: um GetDescendants da PlayerGui a cada 0,4 s (NÃO MEDIDO)
+local RESCAN_SECONDS = 0.4   -- era 1,5 s até a 1.9.17; custo: um GetDescendants da PlayerGui por varredura (NÃO MEDIDO; o status mostra a duração)
 local PROMPT_JUMP_PIXELS = 120   -- centro que pula mais que isso = botão novo
 local SHRINK_RATIO = 0.85        -- o botão já encolheu pelo menos 15% do maior tamanho...
 local REGROW_RATIO = 1.3         -- ...e depois cresceu mais de 30% sobre o menor tamanho = botão novo no mesmo lugar
@@ -2794,14 +2957,17 @@ Exercise = {
     Texts = setmetatable({}, { __mode = "k" }),     -- [TextLabel/TextButton da PlayerGui] = true
     Tracked = setmetatable({}, { __mode = "k" }),   -- [label] = aparição (ver newAppearance)
     Detected = 0, Answered = 0, Missed = 0, Restarts = 0, LastActivityAt = 0, LastRescan = 0,
+    -- v1.9.51: descoberta rápida. Roots = ScreenGuis onde já foi achado um botão Q/E/Tap que o DescendantAdded não entregou;
+    -- eles são varridos a cada RootInterval (0,05 s; sobe sozinho se a varredura for cara). Fresh = textos novos achados por varredura.
+    Roots = {}, Fresh = {}, Learning = false, LastRootScan = 0, RootInterval = 0.05, ScanFound = 0, RootMs = nil,
     CacheReady = false, StatusLabel = nil, LastStatus = nil,
     Available = VirtualInputManager ~= nil,
     BatchTarget = nil,       -- meta de "Fazer em quantidade" (nil = sem limite)
     BatchFinishAt = nil,     -- hora (os.clock) em que a meta foi atingida e o exercício será desativado
     OnFinished = nil,        -- função da interface chamada ao terminar a meta (atualiza os controles)
+    OnCount = nil,           -- função da interface chamada quando a contagem muda (card Contador de repetições)
     TextCache = {}, TextCacheSize = 0,   -- [texto cru] = texto normalizado (evita refazer lower/gsub todo quadro)
     Mismatch = false,        -- true enquanto o jogo está em outro exercício que não o escolhido no script
-    Limited = false,         -- true quando a velocidade pediria um atraso menor que MinAnswerSeconds (v1.9.20)
 }
 
 function setExerciseStatus(text)
@@ -2814,21 +2980,18 @@ function setExerciseStatus(text)
     end
 end
 
--- Fator da velocidade: 0,0 -> 1 (normal); 1,0 -> 2 (a resposta sai na metade do atraso normal).
-local function speedFactor()
-    return 1 + math.clamp(Config.Exercise.Speed, 0, 1)
-end
-
 local function counters()
     local text = string.format("(detectados %d, respondidos %d, perdidos %d, reinícios %d)",
         Exercise.Detected, Exercise.Answered, Exercise.Missed, Exercise.Restarts)
-    if Exercise.BatchTarget then
-        text = string.format("[meta %d/%d] ", math.min(Exercise.Answered, Exercise.BatchTarget),
-            Exercise.BatchTarget) .. text
+    if Exercise.ScanMs or Exercise.ObserveMaxMs then
+        text = text .. string.format(" [varredura %s ms, leitura máx %s ms, achados por varredura %d, telas aprendidas %d]",
+            Exercise.ScanMs and tostring(math.floor(Exercise.ScanMs + 0.5)) or "-",
+            Exercise.ObserveMaxMs and tostring(math.floor(Exercise.ObserveMaxMs + 0.5)) or "-",
+            Exercise.ScanFound, (function() local n = 0 for _ in pairs(Exercise.Roots) do n = n + 1 end return n end)())
     end
-    if Exercise.Limited then
-        text = text .. string.format(" [resposta limitada ao mínimo de %d ms]",
-            math.floor(Config.Exercise.MinAnswerSeconds * 1000 + 0.5))
+    if Exercise.BatchTarget then
+        text = string.format("[meta %d/%d] ", math.min(Exercise.Count(), Exercise.BatchTarget),
+            Exercise.BatchTarget) .. text
     end
     return text
 end
@@ -2858,6 +3021,9 @@ local function addTextObjects(gui)
             if count > MAX_PROMPT_CANDIDATES then
                 break
             end
+            if Exercise.Learning and not Exercise.Texts[descendant] then
+                Exercise.Fresh[#Exercise.Fresh + 1] = descendant
+            end
             Exercise.Texts[descendant] = true
         end
     end
@@ -2886,7 +3052,9 @@ end
 local function rescanTexts()
     local gui = playerGui()
     if gui then
+        Exercise.Learning = true
         addTextObjects(gui)
+        Exercise.Learning = false
     end
 end
 
@@ -3073,9 +3241,8 @@ end
 -- atraso cumprido) mais antiga, ou nil. Com seeding = true marca o que já está na tela como respondido.
 local function observePrompts(now, seeding)
     local bestLabel, bestEntry, bestDue = nil, nil, math.huge
-    local wanted = Config.Exercise.BaseAnswerSeconds / speedFactor()
-    Exercise.Limited = wanted < Config.Exercise.MinAnswerSeconds
-    local latency = math.max(Config.Exercise.StableSeconds, Config.Exercise.MinAnswerSeconds, wanted)
+    local latency = math.max(Config.Exercise.StableSeconds,
+        Config.Exercise.MinAnswerSeconds + math.clamp(Config.Exercise.DelayMs, 1, 200) / 1000)
     for label in pairs(Exercise.Texts) do
         if not label.Parent then
             retire(label)
@@ -3194,8 +3361,17 @@ function setExerciseActive(enabled)
     Exercise.StartPending = enabled
     Exercise.Hint = nil
     Exercise.Diag = nil
-    Exercise.Detected, Exercise.Answered, Exercise.Missed, Exercise.Restarts = 0, 0, 0, 0
+    -- v1.9.48: Exercise.Answered e a contagem do jogo NÃO zeram aqui: só zeram quando você aperta PARAR no jogo (watchGameStop).
+    Exercise.Detected, Exercise.Missed, Exercise.Restarts = 0, 0, 0
+    Exercise.ScanMs, Exercise.ObserveMaxMs, Exercise.ScanFound = nil, nil, 0
     Exercise.BatchTarget, Exercise.BatchFinishAt = nil, nil   -- ligar/desligar manualmente cancela a meta
+    -- v1.9.47: com "Parar ao atingir o limite" ligado, ativar o exercício já usa o limite como meta.
+    if enabled and Config.Exercise.LimitEnabled and Config.Exercise.Reps >= 1 then
+        Exercise.BatchTarget = Config.Exercise.Reps
+    end
+    if Exercise.OnCount then
+        pcall(Exercise.OnCount)
+    end
     Exercise.Mismatch = false
     Exercise.LastActivityAt = os.clock()
     if not enabled then
@@ -3215,6 +3391,11 @@ function setExerciseActive(enabled)
 end
 
 -- Menu do Roblox (Esc) aberto. Um clique virtual com ele aberto cairia nos botões dele; as teclas Q/E não têm esse problema.
+-- v1.9.48: contagem exibida = a do jogo (Exercise.GameCount) quando legível; senão as respostas do script.
+function Exercise.Count()
+    return Exercise.GameCount or Exercise.Answered
+end
+
 function Exercise.MenuOpen()
     local ok, open = pcall(function() return GuiService.MenuIsOpen end)
     return ok and open == true
@@ -3247,9 +3428,13 @@ end
 -- Fim da meta de "Fazer em quantidade": desativa o autoexercício e avisa a interface.
 function Exercise.Finish()
     local total = Exercise.BatchTarget or 0
-    local answered = Exercise.Answered
+    local answered = Exercise.Count()
     Config.Exercise.Enabled = false
     setExerciseActive(false)   -- zera a meta e solta as teclas
+    Exercise.Answered = answered   -- v1.9.47: mantém a contagem final visível no card até o próximo início
+    if Exercise.OnCount then
+        pcall(Exercise.OnCount)
+    end
     setExerciseStatus(string.format("Meta concluída: %d de %d repetições. Autoexercício desativado.", answered, total))
     if Exercise.OnFinished then
         pcall(Exercise.OnFinished)
@@ -3294,7 +3479,173 @@ local function tryStartExercise(selected, now)
     end
 end
 
+-- v1.9.48: lê a contagem do próprio jogo e zera quando o exercício é parado pelo botão PARAR dele.
+-- MEDIDO no vídeo 20261210_2137467611368718180492946.mp4 e no print do painel (PC): o painel "ATIVIDADES FÍSICAS" mostra
+-- "Contagem: N" e "Tempo: Ns" com PARAR e PAUSAR. Ao apertar PARAR o painel volta à lista (Polichinelos/Flexões/Barras) e
+-- depois some. Fechar o painel pelo X NÃO para o exercício (o painel reabre com a contagem), então só zera quando o texto
+-- "Contagem:" some com o título "Atividades físicas" ainda na tela por GAME_STOP_CONFIRM_SECONDS seguidos.
+-- v1.9.49: a leitura é leve (texto classificado uma vez e guardado em Exercise.WatchKinds; o BillboardGui é achado
+-- uma vez e depois só lê o número), para não travar quadros durante as repetições.
+-- Fontes da contagem (a primeira que existir): o texto "Contagem: N" do painel e o número acima do boneco (BillboardGui
+-- do personagem com o nome do exercício e um número; NÃO MEDIDO onde fica). Roda mesmo com o exercício do script desligado.
+local GAME_WATCH_SECONDS = 0.2
+local GAME_STOP_CONFIRM_SECONDS = 0.4
+local BILLBOARD_SCAN_SECONDS = 1.0
+local EXERCISE_NAME_PREFIXES = { "polichinelo", "flex", "barra" }
+
+local function labelLower(label)
+    local raw = label.ContentText
+    if raw == "" then
+        raw = label.Text
+    end
+    return string.lower(raw)
+end
+
+-- Texto -> número (texto "Contagem: N"), "title" (título "Atividades físicas") ou false (qualquer outro). Guardado por texto.
+local function classifyText(raw)
+    local kinds = Exercise.WatchKinds
+    if not kinds then
+        kinds = {}
+        Exercise.WatchKinds, Exercise.WatchKindsSize = kinds, 0
+    end
+    local kind = kinds[raw]
+    if kind == nil then
+        local lower = string.lower(raw)
+        local digits = string.match(lower, "^%s*contagem%s*:%s*(%d+)")
+        if digits then
+            kind = tonumber(digits)
+        elseif string.find(lower, "^%s*atividades f") then
+            kind = "title"
+        else
+            kind = false
+        end
+        if Exercise.WatchKindsSize >= 3000 then
+            table.clear(kinds)
+            Exercise.WatchKindsSize = 0
+        end
+        kinds[raw] = kind
+        Exercise.WatchKindsSize = Exercise.WatchKindsSize + 1
+    end
+    return kind
+end
+
+local function billboardCount(now)
+    -- Já achado: só lê o número (barato).
+    local cached = Exercise.BillboardNumber
+    if cached then
+        local digits = cached.Parent and isShown(cached) and string.match(cached.Text, "^%s*(%d+)%s*$")
+        if digits then
+            return tonumber(digits)
+        end
+        Exercise.BillboardNumber = nil
+    end
+    if now - (Exercise.BillboardAt or 0) < BILLBOARD_SCAN_SECONDS then
+        return nil
+    end
+    Exercise.BillboardAt = now
+    local character = LocalPlayer.Character
+    if not character then
+        return nil
+    end
+    for _, gui in ipairs(character:GetDescendants()) do
+        if gui:IsA("BillboardGui") and gui.Enabled then
+            local hasName, numberLabel = false, nil
+            for _, child in ipairs(gui:GetDescendants()) do
+                if child:IsA("TextLabel") and isShown(child) then
+                    local text = labelLower(child)
+                    if string.match(text, "^%s*%d+%s*$") then
+                        numberLabel = child
+                    else
+                        for _, prefix in ipairs(EXERCISE_NAME_PREFIXES) do
+                            if string.find(text, "^%s*" .. prefix) then
+                                hasName = true
+                            end
+                        end
+                    end
+                end
+            end
+            if hasName and numberLabel then
+                Exercise.BillboardNumber = numberLabel
+                return tonumber(string.match(numberLabel.Text, "^%s*(%d+)%s*$"))
+            end
+        end
+    end
+    return nil
+end
+
+local function watchGameStop(now)
+    if not Exercise.CacheReady then
+        return
+    end
+    if now - (Exercise.GameWatchAt or 0) < GAME_WATCH_SECONDS then
+        return
+    end
+    Exercise.GameWatchAt = now
+
+    local counterShown, titleShown, panelValue = false, false, nil
+    for label in pairs(Exercise.Texts) do
+        if label.Parent then
+            local raw = label.Text
+            if #raw <= 40 then
+                local kind = classifyText(raw)
+                if kind == "title" then
+                    titleShown = titleShown or isShown(label)
+                elseif kind then
+                    local shown = isShown(label)
+                    counterShown = counterShown or shown
+                    -- Painel fechado pelo X durante o exercício: o texto escondido ainda vale. Depois do PARAR não vale.
+                    if shown or Exercise.GameCountSeen then
+                        panelValue = kind
+                    end
+                end
+            end
+        end
+    end
+
+    -- PARAR no jogo: "Contagem:" some com o título ainda na tela.
+    if counterShown then
+        Exercise.GameCountSeen, Exercise.GameStopSince = true, nil
+    elseif Exercise.GameCountSeen and titleShown then
+        Exercise.GameStopSince = Exercise.GameStopSince or now
+        if now - Exercise.GameStopSince >= GAME_STOP_CONFIRM_SECONDS then
+            Exercise.IgnoreCount = Exercise.GameCount      -- o número escondido que sobrar não conta de novo
+            Exercise.GameCount, Exercise.Answered = nil, 0
+            Exercise.GameCountSeen, Exercise.GameStopSince = false, nil
+            if Exercise.OnCount then
+                pcall(Exercise.OnCount)
+            end
+            return
+        end
+    else
+        Exercise.GameStopSince = nil
+    end
+
+    local value = panelValue
+    if value == nil then
+        local billboard = billboardCount(now)
+        if billboard == nil then
+            Exercise.IgnoreCount = nil
+        elseif billboard ~= Exercise.IgnoreCount then
+            Exercise.IgnoreCount = nil
+            value = billboard
+        end
+    end
+    if value ~= nil and value ~= Exercise.GameCount then
+        Exercise.GameCount = value
+        if Exercise.OnCount then
+            pcall(Exercise.OnCount)
+        end
+    end
+
+    -- Limite atingido na contagem do jogo (não na das respostas do script).
+    if Config.Exercise.Enabled and Exercise.BatchTarget and not Exercise.BatchFinishAt
+        and Exercise.GameCount and Exercise.GameCount >= Exercise.BatchTarget then
+        Exercise.BatchFinishAt = now + Config.Exercise.KeyHoldSeconds + 0.15
+    end
+end
+
 function stepExercise()
+    watchGameStop(os.clock())
     if not Config.Exercise.Enabled or not Config.Exercise.Type then
         return
     end
@@ -3321,9 +3672,40 @@ function stepExercise()
         return
     end
 
-    if now - Exercise.LastRescan >= RESCAN_SECONDS then
+    -- v1.9.51: varredura completa a cada 0,4 s só enquanto nenhum ScreenGui de botões foi aprendido; depois a cada 1,5 s
+    -- (rede de segurança), e os ScreenGuis aprendidos são varridos a cada RootInterval para achar o botão na hora.
+    if now - Exercise.LastRescan >= (next(Exercise.Roots) and 1.5 or RESCAN_SECONDS) then
         Exercise.LastRescan = now
+        local scanStart = os.clock()
         rescanTexts()
+        Exercise.ScanMs = (os.clock() - scanStart) * 1000
+    end
+    if next(Exercise.Roots) and now - Exercise.LastRootScan >= Exercise.RootInterval then
+        Exercise.LastRootScan = now
+        local rootStart = os.clock()
+        Exercise.Learning = true
+        for root in pairs(Exercise.Roots) do
+            if root.Parent then
+                addTextObjects(root)
+            else
+                Exercise.Roots[root] = nil
+            end
+        end
+        Exercise.Learning = false
+        Exercise.RootMs = (os.clock() - rootStart) * 1000
+        Exercise.RootInterval = math.clamp(Exercise.RootMs / 1000 * 20, 0.05, 0.4)   -- gasta no máximo ~5% do tempo
+    end
+    if #Exercise.Fresh > 0 then
+        for _, fresh in ipairs(Exercise.Fresh) do
+            if fresh.Parent and isPromptText(promptText(fresh)) then
+                Exercise.ScanFound = Exercise.ScanFound + 1
+                local root = fresh:FindFirstAncestorWhichIsA("ScreenGui")
+                if root then
+                    Exercise.Roots[root] = true
+                end
+            end
+        end
+        table.clear(Exercise.Fresh)
     end
 
     local playing = playingExercises(humanoid)
@@ -3378,7 +3760,12 @@ function stepExercise()
         end
     end
 
+    local observeStart = os.clock()
     local label, entry = observePrompts(now, false)
+    local observeMs = (os.clock() - observeStart) * 1000
+    if observeMs > (Exercise.ObserveMaxMs or 0) then
+        Exercise.ObserveMaxMs = observeMs
+    end
     if not label then
         local waiting = (Exercise.StartPending and Exercise.Hint)
             or "Exercício ativo: aguardando o botão do jogo aparecer."
@@ -3448,7 +3835,10 @@ function stepExercise()
     end
     if done then
         Exercise.Answered = Exercise.Answered + 1
-        if Exercise.BatchTarget and Exercise.Answered >= Exercise.BatchTarget then
+        if Exercise.OnCount then
+            pcall(Exercise.OnCount)
+        end
+        if Exercise.BatchTarget and Exercise.Count() >= Exercise.BatchTarget then
             Exercise.BatchFinishAt = now + Config.Exercise.KeyHoldSeconds + 0.15
         end
         local elapsed = math.floor((now - entry.firstSeen) * 1000 + 0.5)
@@ -3905,6 +4295,50 @@ local function restoreMovement()
     end
 end
 
+-- Camera Shake (Extras): com Config.Misc.NoCameraShake ligado, zera Humanoid.CameraOffset antes do passo da câmera e logo que
+-- o valor mudar. NÃO VERIFICADO NESTE JOGO: cobre só tremor feito por CameraOffset; tremor escrito direto em Camera.CFrame
+-- por um script do jogo não é desfeito aqui. Nada a restaurar ao desligar (o jogo reescreve o próprio CameraOffset).
+Movement.NO_SHAKE_BIND = "AetherisEB_NoShake"
+Movement.NoShake = { Humanoid = nil, Changed = nil }
+
+function Movement.attachNoShake(humanoid)
+    local S = Movement.NoShake
+    if S.Changed then
+        S.Changed:Disconnect()
+        S.Changed = nil
+    end
+    S.Humanoid = humanoid
+    if humanoid then
+        S.Changed = humanoid:GetPropertyChangedSignal("CameraOffset"):Connect(function()
+            if Config.Misc.NoCameraShake and humanoid.CameraOffset ~= Vector3.zero then
+                humanoid.CameraOffset = Vector3.zero
+            end
+        end)
+    end
+end
+
+function Movement.stepNoShake()
+    if not Config.Misc.NoCameraShake then
+        if Movement.NoShake.Humanoid then
+            Movement.attachNoShake(nil)
+        end
+        return
+    end
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid ~= Movement.NoShake.Humanoid then
+        Movement.attachNoShake(humanoid)
+    end
+    if humanoid and humanoid.CameraOffset ~= Vector3.zero then
+        humanoid.CameraOffset = Vector3.zero
+    end
+end
+
+pcall(function() RunService:UnbindFromRenderStep(Movement.NO_SHAKE_BIND) end)
+RunService:BindToRenderStep(Movement.NO_SHAKE_BIND, Enum.RenderPriority.Camera.Value - 1, function()
+    pcall(Movement.stepNoShake)
+end)
+
 -- ═══════════════════════════════════ 9. DESCARREGAMENTO ═══════════════════════════════════
 
 local Api = { Name = HUB_NAME, Version = VERSION, Config = Config, Palette = Palette, Shop = Shop }
@@ -3922,10 +4356,13 @@ local function unload()
     Config.Exercise.Enabled = false
     releaseExerciseKeys()
     releaseTrigger()
+    pcall(Aim.Silent.uninstall)
     restoreWeapons()
     restoreAllHitboxes()
     Hitbox.detachHook()
     restoreMovement()
+    pcall(function() RunService:UnbindFromRenderStep(Movement.NO_SHAKE_BIND) end)
+    pcall(Movement.attachNoShake, nil)
     setAntiAfk(false)
     setBooster(false)
     for player in pairs(Esp.Entries) do
@@ -3947,13 +4384,13 @@ Persist.LoadStartup()
 -- ═══════════════════════════════ 10. INTERFACE (HUB) ═══════════════════════════════
 
 local Theme = {
-    Background = Color3.fromRGB(11, 10, 19),
-    Panel      = Color3.fromRGB(17, 15, 29),
-    Element    = Color3.fromRGB(26, 24, 42),
-    ElementHi  = Color3.fromRGB(42, 38, 66),
+    Background = Color3.fromRGB(8, 7, 17),
+    Panel      = Color3.fromRGB(14, 12, 27),
+    Element    = Color3.fromRGB(23, 20, 43),
+    ElementHi  = Color3.fromRGB(46, 40, 80),
     Text       = Color3.fromRGB(240, 238, 252),
     SubText    = Color3.fromRGB(150, 146, 184),
-    Stroke     = Color3.fromRGB(58, 52, 96),
+    Stroke     = Color3.fromRGB(78, 64, 150),
     Danger     = Color3.fromRGB(235, 64, 96),
 }
 local FontBold   = Enum.Font.GothamBold
@@ -4093,7 +4530,7 @@ Main = new("Frame", {
 })
 addCorner(Main, 14)
 new("UIGradient", {
-    Color = ColorSequence.new(Theme.Background, Color3.fromRGB(21, 13, 36)), Rotation = 90, Parent = Main,
+    Color = ColorSequence.new(Theme.Background, Color3.fromRGB(32, 13, 56)), Rotation = 90, Parent = Main,
 })
 
 local Topbar = new("Frame", {
@@ -4166,10 +4603,12 @@ do
 
     -- Contorno fino nas linhas.
     function Fx.skin(frame)
-        new("UIStroke", {
-            Color = Theme.Stroke, Transparency = 0.5, Thickness = 1,
+        local stroke = new("UIStroke", {
+            Name = "FxStroke", Color = Color3.new(1, 1, 1), Transparency = 0.72, Thickness = 1,
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = frame,
         })
+        local strokeGradient = new("UIGradient", { Rotation = 0, Parent = stroke })
+        onAccent(function() strokeGradient.Color = Fx.borderColors() end)
     end
 
     -- Brilho branco + listra de destaque que cresce ao passar o mouse. Não mexe no BackgroundColor3 do alvo.
@@ -4186,13 +4625,16 @@ do
         })
         addCorner(edge, 2)
         onAccent(function() edge.BackgroundColor3 = Palette.Accent end)
+        local rowStroke = target:FindFirstChild("FxStroke")
         target.MouseEnter:Connect(function()
-            Fx.tween(shine, 0.15, { BackgroundTransparency = 0.94 })
+            Fx.tween(shine, 0.15, { BackgroundTransparency = 0.92 })
             Fx.tween(edge, 0.2, { Size = UDim2.new(0, 3, 0.55, 0) })
+            if rowStroke then Fx.tween(rowStroke, 0.18, { Transparency = 0.12, Thickness = 1.6 }) end
         end)
         target.MouseLeave:Connect(function()
             Fx.tween(shine, 0.25, { BackgroundTransparency = 1 })
             Fx.tween(edge, 0.2, { Size = UDim2.new(0, 3, 0, 0) })
+            if rowStroke then Fx.tween(rowStroke, 0.28, { Transparency = 0.72, Thickness = 1 }) end
         end)
     end
 
@@ -4247,6 +4689,25 @@ do
                 end
             end)
         end)
+    end
+
+    -- Redesenho (11/12/2026): linha da barra superior com gradiente neon em movimento e partículas atrás das páginas.
+    local lineGradient = new("UIGradient", { Rotation = 0, Offset = Vector2.new(-0.5, 0), Parent = AccentLine })
+    onAccent(function() lineGradient.Color = Fx.borderColors() end)
+    Fx.loop(lineGradient, 2.4, { Offset = Vector2.new(0.5, 0) }, Enum.EasingStyle.Sine, true)
+    local Particles = new("Frame", {
+        Name = "Particles", Position = Content.Position, Size = Content.Size, BackgroundTransparency = 1,
+        ClipsDescendants = true, ZIndex = 0, Parent = Main,
+    })
+    for index = 1, 16 do
+        local size = math.random(2, 4)
+        local dot = new("Frame", {
+            Size = UDim2.fromOffset(size, size), Position = UDim2.fromScale(math.random(), math.random()),
+            BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.78, BorderSizePixel = 0, Parent = Particles,
+        })
+        new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+        onAccent(function() dot.BackgroundColor3 = (index % 3 == 0) and FX_NEON_CYAN or Palette.Accent end)
+        Fx.loop(dot, 5 + math.random() * 6, { Position = UDim2.fromScale(math.random(), -0.08), BackgroundTransparency = 1 })
     end
 
     local flash = new("Frame", {
@@ -4572,7 +5033,7 @@ do
         new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track })
         local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, ZIndex = 42, Parent = track })
         new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
-        new("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(190, 190, 190), Color3.new(1, 1, 1)), Parent = fill })
+        new("UIGradient", { Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 235, 255)), Parent = fill })
         local fillGlow = new("UIStroke", {
             Thickness = 2, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = fill,
         })
@@ -5176,24 +5637,32 @@ local function refreshTabs()
     for name, tab in pairs(Tabs) do
         local on = (name == selectedTab)
         tab.page.Visible = on
-        tab.button.BackgroundColor3 = Theme.ElementHi
+        tab.button.BackgroundColor3 = on and Palette.Accent:Lerp(Theme.ElementHi, 0.6) or Theme.ElementHi
+        tab.button.Font = on and FontBold or FontMedium
         tab.bar.BackgroundColor3 = Palette.Accent
+        if tab.stroke then
+            tab.stroke.Color = Palette.Accent
+            Fx.tween(tab.stroke, 0.25, { Transparency = on and 0.3 or 1 })
+        end
         Fx.tween(tab.button, 0.2, {
-            BackgroundTransparency = on and 0.15 or 1,
-            TextColor3 = on and Palette.Accent or Theme.SubText,
+            BackgroundTransparency = on and 0.05 or 1,
+            TextColor3 = on and Color3.new(1, 1, 1) or Theme.SubText,
         })
-        Fx.tween(tab.bar, 0.25, { Size = UDim2.new(0, 3, on and 0.6 or 0, 0) })
+        Fx.tween(tab.bar, 0.25, { Size = UDim2.new(0, 3, on and 0.7 or 0, 0) })
     end
 end
 onAccent(refreshTabs)
 
-local function createTab(name)
+local function createTab(name, icon)
     local button = new("TextButton", {
         Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false, BorderSizePixel = 0,
-        Text = name, Font = FontMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = icon and (icon .. "  " .. name) or name, Font = FontMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
         TextColor3 = Theme.SubText, BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = Sidebar,
     })
     addCorner(button, 8)
+    local tabStroke = new("UIStroke", {
+        Color = Palette.Accent, Transparency = 1, Thickness = 1.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = button,
+    })
     new("UIPadding", { PaddingLeft = UDim.new(0, 14), Parent = button })
     -- Barra de destaque na borda esquerda da aba selecionada (o UIPadding acima desloca os filhos em 14 px).
     local bar = new("Frame", {
@@ -5223,7 +5692,7 @@ local function createTab(name)
             Fx.tween(button, 0.2, { TextColor3 = Theme.SubText, BackgroundTransparency = 1 })
         end
     end)
-    Tabs[name] = { button = button, page = page, bar = bar }
+    Tabs[name] = { button = button, page = page, bar = bar, stroke = tabStroke }
     button.Activated:Connect(function()
         if selectedTab == name then
             return
@@ -5242,7 +5711,7 @@ end
 -- Componentes -----------------------------------------------------------------------
 
 local function addSection(page, text)
-    local label = makeLabel(page, "//  " .. string.upper(text), {
+    local label = makeLabel(page, string.upper(text), {
         Size = UDim2.new(1, 0, 0, 22), Font = FontBold, TextSize = 11,
         TextColor3 = Theme.SubText, LayoutOrder = nextOrder(),
     })
@@ -5251,6 +5720,13 @@ local function addSection(page, text)
         BorderSizePixel = 0, Parent = label,
     })
     new("UIGradient", { Transparency = NumberSequence.new(0.2, 1), Parent = line })
+    new("UIPadding", { PaddingLeft = UDim.new(0, 14), Parent = label })
+    local sectionDot = new("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, -14, 0.5, -1), Size = UDim2.fromOffset(7, 7),
+        BorderSizePixel = 0, Parent = label,
+    })
+    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = sectionDot })
+    onAccent(function() sectionDot.BackgroundColor3 = Palette.Accent end)
     onAccent(function()
         line.BackgroundColor3 = Palette.Accent
         label.TextColor3 = Palette.Accent:Lerp(Theme.SubText, 0.45)
@@ -5328,9 +5804,9 @@ local function addSlider(page, text, min, max, step, initial, formatter, onChang
     })
     new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
     onAccent(function() fill.BackgroundColor3 = Palette.Accent end)
-    new("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(190, 190, 190), Color3.new(1, 1, 1)), Parent = fill })
+    new("UIGradient", { Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 235, 255)), Parent = fill })
     local knobStroke = new("UIStroke", {
-        Thickness = 2, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = knob,
+        Thickness = 3, Transparency = 0.25, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = knob,
     })
     onAccent(function() knobStroke.Color = Palette.Accent end)
 
@@ -5647,10 +6123,28 @@ local function addButton(page, text, color, onClick)
         BorderSizePixel = 0, LayoutOrder = nextOrder(), Parent = page,
     })
     addCorner(button, 8)
-    new("UIStroke", {
-        Color = Color3.new(1, 1, 1), Transparency = 0.85, Thickness = 1,
+    local buttonStroke = new("UIStroke", {
+        Color = Color3.new(1, 1, 1), Transparency = 0.55, Thickness = 1.5,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = button,
     })
+    local buttonStrokeGradient = new("UIGradient", { Rotation = 0, Parent = buttonStroke })
+    onAccent(function() buttonStrokeGradient.Color = Fx.borderColors() end)
+    local sheen = new("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = button,
+    })
+    addCorner(sheen, 8)
+    new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.8, 1), Parent = sheen })
+    local buttonScale = new("UIScale", { Parent = button })
+    button.MouseEnter:Connect(function()
+        Fx.tween(buttonScale, 0.15, { Scale = 1.025 })
+        Fx.tween(buttonStroke, 0.15, { Transparency = 0.1 })
+    end)
+    button.MouseLeave:Connect(function()
+        Fx.tween(buttonScale, 0.2, { Scale = 1 })
+        Fx.tween(buttonStroke, 0.25, { Transparency = 0.55 })
+    end)
+    button.MouseButton1Down:Connect(function() Fx.tween(buttonScale, 0.06, { Scale = 0.965 }) end)
+    button.MouseButton1Up:Connect(function() Fx.tween(buttonScale, 0.18, { Scale = 1.025 }, Enum.EasingStyle.Back) end)
     Fx.press(button, 8)
     button.Activated:Connect(onClick)
     return button
@@ -5662,12 +6156,6 @@ local function pixelsFormat(value) return string.format("%d px", math.floor(valu
 local function speedFormat(value) return string.format("%d studs/s", math.floor(value + 0.5)) end
 local function powerFormat(value) return string.format("%d", math.floor(value + 0.5)) end
 local function millisecondsFormat(value) return string.format("%d ms", math.floor(value + 0.5)) end
-local function exerciseSpeedFormat(value)
-    if value < 0.05 then
-        return "0,0 (normal)"
-    end
-    return (string.gsub(string.format("%.1f", value), "%.", ","))
-end
 
 local function addNote(page, text)
     return makeLabel(page, text, {
@@ -5730,12 +6218,12 @@ local function readPingText()
     return "N/D"
 end
 
-local infoPage = createTab("Home")
+local infoPage = createTab("Home", "🏠")
 
 addSection(infoPage, "Perfil")
-local profileRow = makeRow(infoPage, 72)
+local profileRow = makeRow(infoPage, 90)
 local avatar = new("ImageLabel", {
-    Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(52, 52),
+    Position = UDim2.fromOffset(12, 19), Size = UDim2.fromOffset(52, 52),
     BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Parent = profileRow,
 })
 addCorner(avatar, 26)
@@ -5748,6 +6236,19 @@ makeLabel(profileRow, "@" .. LocalPlayer.Name, {
 makeLabel(profileRow, string.format("ID %d  ·  Conta: %d dias", LocalPlayer.UserId, LocalPlayer.AccountAge), {
     Position = UDim2.fromOffset(76, 46), Size = UDim2.new(1, -88, 0, 16), TextSize = 12, TextColor3 = Theme.SubText,
 })
+-- Dispositivo, lido uma vez ao executar: teclado ou mouse = Computador; só toque = Celular (tablet incluído); só controle = Console.
+makeLabel(profileRow, "Dispositivo: " .. (function()
+    if UserInputService.KeyboardEnabled or UserInputService.MouseEnabled then
+        return "Computador 💻"
+    elseif UserInputService.TouchEnabled then
+        return "Celular 📱"
+    elseif UserInputService.GamepadEnabled then
+        return "Console 🎮"
+    end
+    return "Desconhecido"
+end)(), {
+    Position = UDim2.fromOffset(76, 64), Size = UDim2.new(1, -88, 0, 16), TextSize = 12, TextColor3 = Theme.SubText,
+})
 task.spawn(function()
     local ok, image = pcall(function()
         return (Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100))
@@ -5755,6 +6256,205 @@ task.spawn(function()
     if ok and avatar.Parent then
         avatar.Image = image
     end
+end)
+
+-- v1.9.52: botões de servidor logo abaixo do perfil (Rejoin, Hop, Server Full, Empty Server).
+-- Lista de servidores: GET https://games.roblox.com/v1/games/<PlaceId>/servers/Public?sortOrder=Asc|Desc&excludeFullGames=true&limit=100
+-- (formato conferido na documentação pública; NÃO TESTADO neste jogo nem no seu executor). Precisa de uma função HTTP do executor
+-- (request/http_request/syn.request/http.request/fluxus.request) ou de game:HttpGet; sem nenhuma, os botões Hop/Maior/Menor avisam.
+-- A entrada no servidor usa TeleportService:TeleportToPlaceInstance. Roda numa task.spawn para não criar variáveis locais no nível superior.
+task.spawn(function()
+    local TeleportService = game:GetService("TeleportService")
+    local MAX_PAGES = 3
+    local busy = false
+
+    addSection(infoPage, "Servidores")
+    local grid = makeRow(infoPage, 88)
+    local statusNote
+    local function setStatus(text)
+        if statusNote and statusNote.Parent then
+            statusNote.Text = text
+        end
+    end
+
+    local function httpGet(url)
+        local requestFunction = Env.request or Env.http_request or (Env.syn and Env.syn.request)
+            or (Env.http and Env.http.request) or (Env.fluxus and Env.fluxus.request)
+        if type(requestFunction) == "function" then
+            local ok, response = pcall(requestFunction, { Url = url, Method = "GET" })
+            if not ok or type(response) ~= "table" then
+                return nil, "falha na requisição HTTP"
+            end
+            local code = response.StatusCode
+            if code == 429 then
+                return nil, "limite de requisições da Roblox (429): espere uns segundos"
+            end
+            if response.Success == false or (type(code) == "number" and code >= 400) then
+                return nil, "a Roblox respondeu com erro " .. tostring(code)
+            end
+            return response.Body
+        end
+        if type(game.HttpGet) == "function" then
+            local ok, body = pcall(function() return game:HttpGet(url) end)
+            if ok and type(body) == "string" then
+                return body
+            end
+            return nil, "game:HttpGet falhou"
+        end
+        return nil, "este executor não tem função HTTP (request/HttpGet)"
+    end
+
+    -- Servidores públicos, não cheios e diferentes do atual, na ordem pedida ("Asc" = menos jogadores primeiro).
+    local function fetchServers(sortOrder, maxPages)
+        local list, cursor = {}, nil
+        for page = 1, maxPages do
+            local url = string.format(
+                "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100",
+                game.PlaceId, sortOrder)
+            if cursor then
+                url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+            end
+            local body, err = httpGet(url)
+            if not body then
+                if #list > 0 then
+                    break
+                end
+                return nil, err
+            end
+            local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+            if not ok or type(data) ~= "table" or type(data.data) ~= "table" then
+                if #list > 0 then
+                    break
+                end
+                return nil, "resposta da Roblox em formato inesperado"
+            end
+            for _, server in ipairs(data.data) do
+                if type(server) == "table" and type(server.id) == "string" and server.id ~= game.JobId
+                    and type(server.playing) == "number" and type(server.maxPlayers) == "number"
+                    and server.playing >= 1 and server.playing < server.maxPlayers then
+                    list[#list + 1] = server
+                end
+            end
+            cursor = type(data.nextPageCursor) == "string" and data.nextPageCursor or nil
+            if not cursor then
+                break
+            end
+            if page < maxPages then
+                task.wait(0.35)
+            end
+        end
+        if #list == 0 then
+            return nil, "nenhum servidor disponível (todos cheios ou só existe este)"
+        end
+        return list
+    end
+
+    local function teleportTo(jobId)
+        local ok, err = pcall(function()
+            if jobId then
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LocalPlayer)
+            else
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            end
+        end)
+        if not ok then
+            return false, tostring(err)
+        end
+        return true
+    end
+
+    local function run(action)
+        if busy then
+            return
+        end
+        busy = true
+        task.spawn(function()
+            local ok, message = pcall(action)
+            if not ok then
+                setStatus("Erro: " .. tostring(message))
+                busy = false
+            elseif message then
+                setStatus(message)
+                busy = false
+            else
+                -- teleporte pedido: libera os botões se a Roblox não levar você em 15 s (falha silenciosa)
+                task.delay(15, function() busy = false end)
+            end
+        end)
+    end
+
+    local failConnection = TeleportService.TeleportInitFailed:Connect(function(player, result, errorMessage)
+        if player == LocalPlayer then
+            setStatus("Teleporte falhou: " .. tostring(errorMessage ~= "" and errorMessage or result))
+            busy = false
+        end
+    end)
+    track(failConnection)
+
+    -- Cada ação devolve nil quando pediu o teleporte, ou um texto de erro para mostrar.
+    local function actionRejoin()
+        if game.PrivateServerId ~= "" then
+            return "Rejoin não funciona em servidor privado/VIP (a Roblox recusa o teleporte para ele)."
+        end
+        setStatus("Reentrando no mesmo servidor...")
+        local ok, err
+        if #Players:GetPlayers() <= 1 then
+            ok, err = teleportTo(nil)   -- sozinho: o servidor fecha ao sair, então entra num novo
+        else
+            ok, err = teleportTo(game.JobId)
+        end
+        if not ok then
+            return "Falha ao teleportar: " .. err
+        end
+        return nil
+    end
+
+    local function actionPick(sortOrder, pages, label, choose)
+        setStatus("Buscando servidores...")
+        local list, err = fetchServers(sortOrder, pages)
+        if not list then
+            return "Não foi possível: " .. err
+        end
+        local server = choose(list)
+        setStatus(string.format("Entrando em %s (%d/%d jogadores)...", label, server.playing, server.maxPlayers))
+        local ok, tpErr = teleportTo(server.id)
+        if not ok then
+            return "Falha ao teleportar: " .. tpErr
+        end
+        return nil
+    end
+
+    local function actionHop()
+        return actionPick("Desc", MAX_PAGES, "servidor aleatório", function(list) return list[math.random(1, #list)] end)
+    end
+    local function actionLarger()
+        return actionPick("Desc", 1, "o maior servidor", function(list) return list[1] end)
+    end
+    local function actionSmaller()
+        return actionPick("Asc", 1, "o menor servidor", function(list) return list[1] end)
+    end
+
+    local function makeServerButton(text, column, rowIndex, action)
+        local button = new("TextButton", {
+            Position = UDim2.new(column * 0.5, column == 0 and 8 or 4, 0, 8 + rowIndex * 40),
+            Size = UDim2.new(0.5, -12, 0, 32), BackgroundColor3 = Theme.ElementHi, AutoButtonColor = false,
+            Text = text, Font = FontBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
+            BorderSizePixel = 0, Parent = grid,
+        })
+        addCorner(button, 8)
+        new("UIStroke", {
+            Color = Color3.new(1, 1, 1), Transparency = 0.85, Thickness = 1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = button,
+        })
+        Fx.press(button, 8)
+        button.Activated:Connect(function() run(action) end)
+        return button
+    end
+    makeServerButton("Rejoin", 0, 0, actionRejoin)
+    makeServerButton("Hop", 1, 0, actionHop)
+    makeServerButton("Server Full", 0, 1, actionLarger)
+    makeServerButton("Empty Server", 1, 1, actionSmaller)
+    statusNote = addNote(infoPage, "")
 end)
 
 addSection(infoPage, "Servidor")
@@ -5830,7 +6530,7 @@ end
 
 -- Aba: Player ------------------------------------------------------------------------------------
 
-local playerPage = createTab("Player")
+local playerPage = createTab("Player", "👤")
 
 addSection(playerPage, "Locomoção")
 addToggle(playerPage, "Fly", Config.Player.FlyEnabled, function(v) Config.Player.FlyEnabled = v end, function() return Config.Player.FlyEnabled end)
@@ -5854,10 +6554,13 @@ addToggle(playerPage, "Pulo infinito", Config.Player.InfiniteJump, function(v) C
 
 -- Aba: Exercícios ----------------------------------------------------------------------------------
 -- Fica entre Player e Combate (a ordem das abas segue a ordem de criação).
--- Controles: Ativar exercício, Tipo de exercício, Velocidade, "Fazer em quantidade" (botão + barra 0 a 1000 +
--- caixa de texto) e a linha de status.
+-- Controles: Contagem atual (topo), Ativar exercício, Tipo de exercício, Delay (1 a 200 ms), Parar ao atingir o
+-- limite, Limite e a linha de status.
 
-local exercisePage = createTab("Exercícios")
+local exercisePage = createTab("Exercícios", "💪")
+
+-- Contagem atual fica no topo da aba (atualizada por Exercise.OnCount, no bloco do limite mais abaixo).
+Exercise.CountLabel = addInfoRow(exercisePage, "Contagem atual")
 
 addToggle(exercisePage, "Ativar exercício", Config.Exercise.Enabled, function(v)
     if v and not Config.Exercise.Type then
@@ -5886,132 +6589,109 @@ do
     })
 end
 
-addSlider(exercisePage, "Velocidade (todos os exercícios)", 0, 1.0, 0.1, Config.Exercise.Speed, exerciseSpeedFormat,
-    function(v) Config.Exercise.Speed = v end, function() return Config.Exercise.Speed end)
+addSlider(exercisePage, "Delay", 1, 200, 1, Config.Exercise.DelayMs, millisecondsFormat,
+    function(v) Config.Exercise.DelayMs = v end, function() return Config.Exercise.DelayMs end)
 
--- "Fazer em quantidade": botão no topo, barra de 0 a 1000 e caixa de texto ao lado (digitar ou arrastar).
--- Ao apertar o botão o autoexercício liga com a meta escolhida e se desativa sozinho ao chegar nela
--- (Exercise.BatchTarget / Exercise.Finish, na seção 7g).
+-- Quantidade de repetições (v1.9.47): o botão e a barra "Fazer em quantidade" foram removidos; o valor agora é só o
+-- "Limite" do card Contador de repetições (Config.Exercise.Reps, de 0 a 1000).
 do
     local MAX_REPS = 1000
-    local row = makeRow(exercisePage, 108)
-    local startButton = new("TextButton", {
-        Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 32), AutoButtonColor = false,
-        Text = "Fazer em quantidade", Font = FontBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
-        BorderSizePixel = 0, Parent = row,
-    })
-    addCorner(startButton, 8)
-    Fx.press(startButton, 8)
-    onAccent(function() startButton.BackgroundColor3 = Palette.Accent end)
-    makeLabel(row, "Quantidade de repetições", {
-        Position = UDim2.fromOffset(12, 50), Size = UDim2.new(1, -24, 0, 18), TextSize = 12, TextColor3 = Theme.SubText,
-    })
+    local function setAmount(value)
+        Config.Exercise.Reps = math.clamp(math.floor(value + 0.5), 0, MAX_REPS)
+        if Exercise.OnLimitChanged then
+            pcall(Exercise.OnLimitChanged)
+        end
+    end
+    UiSync[#UiSync + 1] = function() setAmount(Config.Exercise.Reps) end
+    Exercise.SetAmount = setAmount
+end
 
-    local bar = new("Frame", {
-        Position = UDim2.new(0, 12, 0, 85), Size = UDim2.new(1, -92, 0, 6),
-        BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Parent = row,
-    })
-    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = bar })
-    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, Parent = bar })
-    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
-    onAccent(function() fill.BackgroundColor3 = Palette.Accent end)
-    local knob = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = bar,
-    })
-    new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
-    local hit = new("TextButton", {
-        BackgroundTransparency = 1, Text = "", Position = UDim2.fromOffset(0, 74),
-        Size = UDim2.new(1, -80, 0, 28), Parent = row,
-    })
-    local box = new("TextBox", {
-        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0, 88), Size = UDim2.fromOffset(60, 26),
+-- Contador de repetições (v1.9.47): "Contagem atual" (no topo da aba), "Parar ao atingir o limite" e caixa "Limite".
+-- A contagem é a do próprio jogo e só zera quando você aperta PARAR no jogo (watchGameStop, seção 7g);
+-- ligar e desligar "Ativar exercício" não zera.
+-- Sem a contagem do jogo legível, vale a SUPOSIÇÃO NÃO MEDIDA de que 1 repetição = 1 botão respondido pelo script.
+-- O limite fica em Config.Exercise.Reps.
+do
+    local function renderCount()
+        local text = tostring(Exercise.Count())
+        if Config.Exercise.LimitEnabled and Config.Exercise.Reps >= 1 then
+            text = text .. " / " .. tostring(Config.Exercise.Reps)
+        end
+        Exercise.CountLabel.Text = text
+    end
+    Exercise.OnCount = renderCount
+
+    -- Aplica o limite na hora se o exercício já estiver rodando.
+    local function applyLimit()
+        if not (Config.Exercise.Enabled and Config.Exercise.LimitEnabled) then
+            return
+        end
+        if Config.Exercise.Reps >= 1 then
+            Exercise.BatchTarget = Config.Exercise.Reps
+            if Exercise.Count() >= Exercise.BatchTarget and not Exercise.BatchFinishAt then
+                Exercise.BatchFinishAt = os.clock() + Config.Exercise.KeyHoldSeconds + 0.15
+            end
+        else
+            Exercise.BatchTarget, Exercise.BatchFinishAt = nil, nil
+        end
+    end
+
+    addToggle(exercisePage, "Parar ao atingir o limite", Config.Exercise.LimitEnabled, function(v)
+        Config.Exercise.LimitEnabled = v
+        if Config.Exercise.Enabled then
+            if v then
+                applyLimit()
+            else
+                Exercise.BatchTarget, Exercise.BatchFinishAt = nil, nil
+            end
+        end
+        renderCount()
+    end, function() return Config.Exercise.LimitEnabled end)
+
+    local limitRow = makeRow(exercisePage, 40)
+    makeLabel(limitRow, "Limite", { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -110, 1, 0) })
+    local limitBox = new("TextBox", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(80, 26),
         BackgroundColor3 = Theme.ElementHi, BorderSizePixel = 0, Font = FontMedium, TextSize = 13,
         TextColor3 = Theme.Text, PlaceholderText = "0", PlaceholderColor3 = Theme.SubText,
-        ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Center, Text = "", Parent = row,
+        ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Center,
+        Text = tostring(Config.Exercise.Reps), Parent = limitRow,
     })
-    addCorner(box, 6)
-
-    local amount = math.clamp(math.floor(Config.Exercise.Reps + 0.5), 0, MAX_REPS)
-    local dragging = false
-    local function render()
-        local alpha = amount / MAX_REPS
-        fill.Size = UDim2.fromScale(alpha, 1)
-        knob.Position = UDim2.fromScale(alpha, 0.5)
-        if dragging or not box:IsFocused() then
-            box.Text = tostring(amount)
-        end
-    end
-    local function setAmount(value)
-        amount = math.clamp(math.floor(value + 0.5), 0, MAX_REPS)
-        Config.Exercise.Reps = amount
-        render()
-    end
-    local function fromInput(input)
-        local width = bar.AbsoluteSize.X
-        if width <= 0 then
-            return
-        end
-        setAmount(MAX_REPS * math.clamp((input.Position.X - bar.AbsolutePosition.X) / width, 0, 1))
-    end
-
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            box:ReleaseFocus()
-            fromInput(input)
-        end
-    end)
-    track(UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch) then
-            fromInput(input)
-        end
-    end))
-    track(UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end))
-    box.FocusLost:Connect(function()
-        local digits = string.sub((string.gsub(box.Text, "[^%d]", "")), 1, 6)
+    addCorner(limitBox, 6)
+    limitBox.FocusLost:Connect(function()
+        local digits = string.sub((string.gsub(limitBox.Text, "[^%d]", "")), 1, 6)
         local typed = tonumber(digits)
-        if typed then
-            setAmount(typed)
+        if typed and Exercise.SetAmount then
+            Exercise.SetAmount(typed)      -- limita a 0..1000 e grava em Config.Exercise.Reps
         end
-        box.Text = tostring(amount)
+        limitBox.Text = tostring(Config.Exercise.Reps)
+        applyLimit()
+        renderCount()
     end)
 
-    startButton.Activated:Connect(function()
-        if amount < 1 then
-            setExerciseStatus("Escolha uma quantidade maior que 0 antes de usar Fazer em quantidade.")
-            return
+    -- Mantém a caixa e a meta em dia quando o limite muda.
+    Exercise.OnLimitChanged = function()
+        if not limitBox:IsFocused() then
+            limitBox.Text = tostring(Config.Exercise.Reps)
         end
-        if not Config.Exercise.Type then
-            setExerciseStatus("Selecione primeiro o tipo de exercício.")
-            return
+        applyLimit()
+        renderCount()
+    end
+    UiSync[#UiSync + 1] = function()
+        if not limitBox:IsFocused() then
+            limitBox.Text = tostring(Config.Exercise.Reps)
         end
-        if not Exercise.Available then
-            setExerciseStatus("VirtualInputManager indisponível: o script não consegue enviar tecla nem clique.")
-            return
-        end
-        Config.Exercise.Enabled = true
-        setExerciseActive(true)          -- zera os contadores e cancela qualquer meta anterior
-        Exercise.BatchTarget = amount
-        refreshUi()                      -- liga o botão "Ativar exercício"
-    end)
+        renderCount()
+    end
 
-    UiSync[#UiSync + 1] = function() setAmount(Config.Exercise.Reps) end
-    render()
+    renderCount()
 end
 
 Exercise.StatusLabel = addNote(exercisePage, "")
 
 -- Aba: Combate ---------------------------------------------------------------------------------------
 
-local combatPage = createTab("Combate")
+local combatPage = createTab("Combate", "🎯")
 
 addSection(combatPage, "ESP")
 addToggle(combatPage, "Ativar ESP", Config.Esp.Enabled, function(v) Config.Esp.Enabled = v end, function() return Config.Esp.Enabled end)
@@ -6036,6 +6716,7 @@ addColorChoice(combatPage, "Cor do ESP (todas as funções)", "Esp")
 
 addSection(combatPage, "Aimbot")
 addToggle(combatPage, "Ativar aimbot", Config.Aimbot.Enabled, function(v) Config.Aimbot.Enabled = v end, function() return Config.Aimbot.Enabled end)
+addToggle(combatPage, "Silent aim", Config.Silent.Enabled, function(v) Config.Silent.Enabled = v end, function() return Config.Silent.Enabled end)
 addToggle(combatPage, "TeamCheck", Config.Team.Enabled, function(v) Config.Team.Enabled = v end, function() return Config.Team.Enabled end)
 do
     local function getPlayerOptions()
@@ -6112,10 +6793,6 @@ addSlider(combatPage, "Transparência", 0, 1, 0.05, Config.Hitbox.Transparency, 
 addSection(combatPage, "Armas")
 addToggle(combatPage, "Sem recoil", Config.Weapon.NoRecoil, function(v) Config.Weapon.NoRecoil = v end, function() return Config.Weapon.NoRecoil end)
 addToggle(combatPage, "Munição infinita (999999)", Config.Weapon.InfiniteAmmo, function(v) Config.Weapon.InfiniteAmmo = v end, function() return Config.Weapon.InfiniteAmmo end)
-addToggle(combatPage, "Recarga rápida", Config.Weapon.FastReload, function(v) Config.Weapon.FastReload = v end, function() return Config.Weapon.FastReload end)
-addToggle(combatPage, "Auto recarregar", Config.Weapon.AutoReload, function(v) Config.Weapon.AutoReload = v end, function() return Config.Weapon.AutoReload end)
-addSlider(combatPage, "Recarregar quando restarem (balas)", 1, 50, 1, Config.Weapon.ReloadAt, powerFormat,
-    function(v) Config.Weapon.ReloadAt = v end, function() return Config.Weapon.ReloadAt end)
 
 addSection(combatPage, "Loja de armas")
 do
@@ -6325,7 +7002,7 @@ Shop.StatusLabel = addNote(combatPage, "")
 -- com CODE_REMOTE_KEYWORDS (palpite) e somente se for exatamente um; com 0 ou 2+ candidatos não envia nada.
 
 do
-local extrasPage = createTab("Extras")
+local extrasPage = createTab("Extras", "🎁")
 local extrasStatus = nil
 local redeeming = false
 local remotePath = ""
@@ -7107,6 +7784,11 @@ addToggle(extrasPage, "Auto sair da algema", Config.Misc.AutoEscape, function(v)
     Escape.reset()
 end, function() return Config.Misc.AutoEscape end)
 
+addSection(extrasPage, "Câmera")
+addToggle(extrasPage, "Camera Shake", Config.Misc.NoCameraShake, function(v)
+    Config.Misc.NoCameraShake = v
+end, function() return Config.Misc.NoCameraShake end)
+
 local diagnosisLabel = nil
 addButton(extrasPage, "Diagnóstico (porta e algema)", Theme.ElementHi, function()
     local ok, report = pcall(function() return Movement.diagnosePassLivre() .. "\n" .. Escape.diagnose() end)
@@ -7144,7 +7826,7 @@ end
 -- Aba: Config ------------------------------------------------------------------------------------------
 
 do
-local configPage = createTab("Config")
+local configPage = createTab("Config", "🔧")
 local configStatus = nil
 
 local function setConfigStatus(text)
@@ -7340,12 +8022,11 @@ end))
 
 track(RunService.RenderStepped:Connect(stepEsp))
 track(RunService.RenderStepped:Connect(stepTrigger))
+track(RunService.RenderStepped:Connect(Aim.Silent.step))
 track(RunService.Heartbeat:Connect(function(deltaTime)
     stepHitbox()
     stepPlayer()
     stepWeapons()
-    stepAutoReload()
-    stepFastReloadAnim()
     stepExercise()
     updateInfo(deltaTime)
 end))
