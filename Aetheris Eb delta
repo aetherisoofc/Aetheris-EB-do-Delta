@@ -26,7 +26,7 @@
             v1.9.47: card "Contador de repetições" na aba Exercícios com contagem ao vivo e limite; botão "Fazer em quantidade" removido)
         8. Módulo Player
         9. Descarregamento
-       10. Interface (hub: abas Home, Player, Exercícios, Combate, Extras e Config)
+       10. Interface (hub: abas Home, Player, Combate, Exercícios, Extras e Config)
             Logo "A" também no botão flutuante; menu e botão flutuante não saem mais da tela ao arrastar.
             Tela de carregamento com a logo "A" (PNG embutido); botão X da barra de título removido (o menu fecha pela tecla, pelo botão flutuante ou por "Ocultar menu" na aba Info).
             v1.9.44: visual novo e animado (inclui tela de carregamento com anel orbital e barra de 0 a 100%, cometa na barra lateral, banda de varredura, anéis e ondas) (borda em gradiente giratório, abertura com zoom e varredura, título com glitch,
@@ -51,10 +51,8 @@
     VALORES DEPENDENTES DO JOGO (não medidos, ver comentários):
         Dispositivo (aba Home, Perfil): lido do UserInputService ao executar (Keyboard/Mouse/Touch/Gamepad). NÃO VERIFICADO em aparelho real; tablet com toque aparece como Celular.
         Camera Shake (Extras): NÃO VERIFICADO NO JOGO qual mecanismo gera o tremor. Zera Humanoid.CameraOffset; tremor escrito direto em Camera.CFrame não é coberto.
-        Passe livre (v1.9.43): a porta é Workspace.Map.Doors.PortaVIP (MEDIDO no print do Dex em 08/12/2026: nome com "IP" maiúsculo, ícone de Model).
-        Até a v1.9.42 o caminho dizia "PortaVip" e FindFirstChild diferencia maiúsculas, então a porta provavelmente nunca era achada (causa provável, NÃO confirmada no jogo).
-        NÃO MEDIDO: as peças dentro da PortaVIP e as distâncias (Movement.PassLivre.EngageDistance/ReleaseDistance, estimativas).
-        O console ([Aetheris PASSE LIVRE]) e avisos na tela mostram quando o noclip automático liga e desliga.
+        Passe livre (v1.9.54): tira a colisão (a porta continua visível) de Workspace.Map.Doors.PortaPasseLivre só no cliente (caminho MEDIDO no Explorer).
+        NÃO MEDIDO: se há barreira fora dessa Model ou se o servidor barra a passagem.
         Auto sair da algema (v1.9.42), MEDIDO no vídeo Roblox_2026-12-08_22-44-30.mp4 (1360x768): o minigame mostra "CLIQUE DENTRO DA ÁREA" e
         "ACERTE 5 VEZES PARA SE SOLTAR"; o marcador branco (~4 px) fica parado no centro da tela e a faixa verde-clara desliza por baixo dele
         (vai e volta, ~340 a 480 px/s) e fica mais estreita a cada tentativa (~173, ~145 px). Acerto: faixa e textos ficam verde-puro e ACERTOS sobe;
@@ -195,10 +193,9 @@ local Config = {
     },
     Silent = {
         Enabled   = false,
-        Fov       = 20,                        -- graus: ângulo máximo entre a mira do jogo e o alvo (fixo, sem controle no menu)
         Head      = true,                      -- true: cabeça; false: tronco (fixo)
         WallCheck = true,                      -- só escolhe alvo que a bala alcança (fixo)
-        Priority  = "Angle",                   -- "Angle", "Distance" ou "Health" (fixo)
+        Priority  = "Angle",                   -- "Angle" (mais perto do centro do FOV), "Distance" ou "Health" (fixo)
     },
     Trigger = {
         Enabled     = false,
@@ -267,7 +264,7 @@ local Config = {
     Misc = {
         BoosterFps = false,
         AntiAfk    = false,
-        PassLivre  = false,                    -- v1.9.38: noclip automático ao encostar na PortaVIP e desligado ao passar
+        PassLivre  = false,                    -- v1.9.54: tira só a colisão da PortaPasseLivre, no seu cliente
         AutoEscape = false,                    -- v1.9.42: clica sozinho no minigame da algema (confere pelos contadores)
         NoCameraShake = false,                 -- Extras > Camera Shake: ligado zera o tremor de tela (Humanoid.CameraOffset)
     },
@@ -2158,7 +2155,8 @@ end
 -- Portado do script peito_de_almondega. Fatos do jogo medidos lá, NÃO remedidos aqui: todo tiro passa por
 -- WeaponController:DispararSeguro(origem, direção) (tabela do jogo achada com getgc); o silent troca só a direção por uma
 -- até o alvo dentro do FOV, num campo da própria instância. Alvo permitido = Aim.isTargetAllowed (regra do TeamCheck).
--- FOV, parte, parede e prioridade ficam fixos em Config.Silent (sem controles no menu). Exige getgc.
+-- v1.9.53: o FOV é o do menu (Config.Aimbot.FovRadius, em pixels, a partir da "Origem do FOV"), o mesmo do círculo.
+-- Parte, parede e prioridade ficam fixos em Config.Silent (sem controles no menu). Exige getgc.
 
 Aim.Silent = { Controller = nil, LastScan = 0, Installed = nil, Params = nil, LastWarnText = nil }
 
@@ -2267,7 +2265,12 @@ function Silent.pick(controller, origin, direction)
     if directionLength < 0.001 or directionLength ~= directionLength or origin.Magnitude ~= origin.Magnitude then
         return nil
     end
-    local base = direction.Unit
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return nil
+    end
+    local fovCenter = getOrigin(camera, Config.Aimbot.Origin)
+    local fovRadius = Config.Aimbot.FovRadius
     local range = tonumber(stats.Range) or 1000
 
     -- mesmo filtro e grupo de colisão do raycast da bala (CreateProjectile)
@@ -2296,9 +2299,10 @@ function Silent.pick(controller, origin, direction)
                 local offset = part.Position - origin
                 local distance = offset.Magnitude
                 if distance > 0.001 and distance <= range then
-                    local angle = math.deg(math.acos(math.clamp(base:Dot(offset.Unit), -1, 1)))
-                    if angle <= mods.Fov then
-                        local score = angle
+                    local screenPoint, onScreen = camera:WorldToViewportPoint(part.Position)
+                    local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - fovCenter).Magnitude
+                    if onScreen and screenDistance <= fovRadius then
+                        local score = screenDistance
                         if mods.Priority == "Distance" then
                             score = distance
                         elseif mods.Priority == "Health" then
@@ -3973,57 +3977,19 @@ local function stepFly(root, humanoid)
     Movement.FlyVelocity.VectorVelocity = direction * Config.Player.FlySpeed
 end
 
--- Passe livre (v1.9.38): liga o noclip sozinho quando você encosta na PortaVIP e o desliga depois que você passa por ela.
--- "Encostar": a distância do seu HumanoidRootPart até a superfície da peça mais próxima da porta chega a EngageDistance.
--- "Passar": você fica do lado oposto ao lado em que estava ao encostar (medido na direção da espessura da porta) e se afasta da porta.
--- Se você desistir e se afastar sem atravessar, o noclip desliga ao passar de ReleaseDistance.
--- O noclip manual (aba Player) continua independente: ele nunca é desligado por aqui.
--- Porta: Workspace.Map.Doors.PortaVIP (MEDIDO no Explorer). NÃO MEDIDO: a classe da PortaVIP, as peças dentro dela e as distâncias
--- (estimativas NÃO CALIBRADAS). Se o mapa carrega por streaming, a porta só existe no cliente perto dela.
+-- Passe livre (v1.9.54): com o recurso ligado, a PortaPasseLivre continua VISÍVEL, mas todas as peças dela perdem a colisão
+-- (CanCollide = false) só no seu cliente, então dá para atravessar a pé ou de moto. Ao desligar, cada peça volta ao valor
+-- original. Se o jogo recriar a porta ou religar a colisão de alguma peça, o script desliga de novo (varredura a cada 0,25 s).
+-- Porta: Workspace.Map.Doors.PortaPasseLivre (MEDIDO no Explorer). NÃO MEDIDO: se há barreira fora dessa Model ou checagem no servidor.
 Movement.PassLivre = {
-    DoorPath = { "Map", "Doors", "PortaVIP" },   -- filhos a partir de workspace
-    EngageDistance = 4,    -- studs do centro do personagem até a superfície da peça mais próxima (v1.9.43: 3 -> 4, margem para velocidade alta; NÃO CALIBRADO)
-    ReleaseDistance = 8,   -- studs; desistiu sem atravessar (v1.9.43: 6 -> 8; NÃO CALIBRADO)
-    RefreshInterval = 0.5, -- segundos entre uma nova leitura da porta
-    MaxParts = 300,
-    RefreshAt = 0, Door = nil, Active = false, StartSide = 0, Crossed = false, Logged = {},
+    DoorPath = { "Map", "Doors", "PortaPasseLivre" },   -- filhos a partir de workspace
+    CheckInterval = 0.25,  -- segundos entre procuras pela porta
+    DiagnoseRadius = 12,   -- studs ao seu redor que o Diagnóstico examina
+    CheckAt = 0,
+    Removed = {},          -- [peça] = CanCollide original (true) das peças da porta que o script desligou
 }
 
--- Imprime só quando o texto do canal muda.
-function Movement.logPassLivre(channel, text)
-    local P = Movement.PassLivre
-    if P.Logged[channel] ~= text then
-        P.Logged[channel] = text
-        print("[Aetheris PASSE LIVRE] " .. text)
-    end
-end
-
--- Mostra no console e na tela quando o noclip automático liga ou desliga.
-function Movement.passLivreEvent(text)
-    print("[Aetheris PASSE LIVRE] " .. text)
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Passe livre", Text = text, Duration = 2 })
-    end)
-end
-
--- Imprime as primeiras peças da porta (nome, classe, se colide, tamanho) para conferir o que ela contém.
-function Movement.describePassLivreDoor(instance)
-    local lines, count = {}, 0
-    local list = instance:IsA("BasePart") and { instance } or instance:GetDescendants()
-    for _, descendant in ipairs(list) do
-        if descendant:IsA("BasePart") then
-            count = count + 1
-            if count <= 12 then
-                lines[#lines + 1] = string.format("  %s (%s) colide=%s tamanho=%.1f x %.1f x %.1f", descendant.Name, descendant.ClassName,
-                    tostring(descendant.CanCollide), descendant.Size.X, descendant.Size.Y, descendant.Size.Z)
-            end
-        end
-    end
-    print(string.format("[Aetheris PASSE LIVRE] PortaVIP (%s): %d peça(s). Primeiras:\n%s", instance.ClassName, count, table.concat(lines, "\n")))
-end
-
--- FindFirstChild diferencia maiúsculas de minúsculas: até a v1.9.42 o caminho dizia "PortaVip" e o jogo tem "PortaVIP" (MEDIDO no Dex),
--- então a porta nunca era achada. Agora cada nome é procurado exato e, se faltar, sem diferenciar maiúsculas.
+-- FindFirstChild diferencia maiúsculas: cada nome é procurado exato e, se faltar, sem diferenciar maiúsculas.
 function Movement.findPassLivreDoor()
     local node = workspace
     for _, name in ipairs(Movement.PassLivre.DoorPath) do
@@ -4045,181 +4011,89 @@ function Movement.findPassLivreDoor()
     return node
 end
 
--- Lê a porta: lista de peças, centro e a direção da espessura (normal; nil se a caixa não tiver um eixo vertical e dois horizontais claros).
-function Movement.measurePassLivreDoor(door)
+function Movement.restorePassLivreDoor()
     local P = Movement.PassLivre
-    local parts, cframe, size = {}, nil, nil
-    if door:IsA("Model") then
-        cframe, size = door:GetBoundingBox()
-        for _, descendant in ipairs(door:GetDescendants()) do
-            if descendant:IsA("BasePart") then
-                parts[#parts + 1] = descendant
-                if #parts >= P.MaxParts then
+    for part, original in pairs(P.Removed) do
+        P.Removed[part] = nil
+        -- Peça que o jogo já destruiu não precisa de restauração.
+        if part.Parent then
+            local ok, err = pcall(function() part.CanCollide = original end)
+            if not ok then
+                warn("[Aetheris PASSE LIVRE] não consegui devolver a colisão: " .. tostring(err))
+            end
+        end
+    end
+end
+
+-- Chamado a cada passo do noclip; também cobre o valor carregado da configuração salva.
+function Movement.stepPassLivre()
+    local P = Movement.PassLivre
+    if not Config.Misc.PassLivre then
+        if next(P.Removed) ~= nil then
+            Movement.restorePassLivreDoor()
+        end
+        return
+    end
+    local now = os.clock()
+    if now < P.CheckAt then
+        return
+    end
+    P.CheckAt = now + P.CheckInterval
+    local door = Movement.findPassLivreDoor()
+    if door then
+        local newlyDisabled = 0
+        local ok, err = pcall(function()
+            local parts = door:GetDescendants()
+            parts[#parts + 1] = door -- a própria porta pode ser uma peça
+            for _, part in ipairs(parts) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    if P.Removed[part] == nil then
+                        P.Removed[part] = true
+                        newlyDisabled = newlyDisabled + 1
+                    end
+                    part.CanCollide = false
+                end
+            end
+        end)
+        if not ok then
+            warn("[Aetheris PASSE LIVRE] não consegui desligar a colisão da porta: " .. tostring(err))
+        elseif newlyDisabled > 0 then
+            print("[Aetheris PASSE LIVRE] PortaPasseLivre sem colisão no seu cliente (" .. newlyDisabled .. " peças).")
+        end
+    end
+end
+
+function Movement.setPassLivre(enabled)
+    Config.Misc.PassLivre = enabled
+    Movement.PassLivre.CheckAt = 0
+    Movement.stepPassLivre()
+end
+
+-- Relatório para o botão "Diagnóstico": estado da porta e peças com colisão ao seu redor (para achar uma barreira extra).
+function Movement.diagnosePassLivre()
+    local P = Movement.PassLivre
+    local door = Movement.findPassLivreDoor()
+    local lines = {
+        "PASSE LIVRE: " .. (Config.Misc.PassLivre and "ligado" or "DESLIGADO"),
+        "porta no mapa: " .. (door and door:GetFullName() or "não (não carregada)"),
+        "peças da porta sem colisão pelo script: " .. (function() local n = 0 for _ in pairs(P.Removed) do n = n + 1 end return n end)(),
+    }
+    local character, _, root = getLiveCharacter(LocalPlayer)
+    if root then
+        local params = OverlapParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { character }
+        local count = 0
+        for _, part in ipairs(workspace:GetPartBoundsInRadius(root.Position, P.DiagnoseRadius, params)) do
+            if part.CanCollide and part.Size.Y > 4 then
+                count = count + 1
+                lines[#lines + 1] = string.format("colide: %s (transparência %.1f)", part:GetFullName(), part.Transparency)
+                if count >= 15 then
                     break
                 end
             end
         end
-    elseif door:IsA("BasePart") then
-        cframe, size = door.CFrame, door.Size
-        parts[1] = door
-    else
-        return nil
     end
-    if #parts == 0 then
-        return nil
-    end
-    local axes = { { cframe.RightVector, size.X }, { cframe.UpVector, size.Y }, { cframe.LookVector, size.Z } }
-    local vertical, horizontal = nil, {}
-    for _, axis in ipairs(axes) do
-        if math.abs(axis[1].Y) > 0.7 then
-            vertical = axis
-        else
-            horizontal[#horizontal + 1] = axis
-        end
-    end
-    local normal = nil
-    if vertical and #horizontal == 2 then
-        local thin = horizontal[1]
-        if horizontal[2][2] < thin[2] then
-            thin = horizontal[2]
-        end
-        normal = Vector3.new(thin[1].X, 0, thin[1].Z).Unit
-    end
-    return { parts = parts, center = cframe.Position, normal = normal, className = door.ClassName }
-end
-
--- Menor distância de um ponto até a superfície das peças da porta (0 se estiver dentro de alguma).
-function Movement.passLivreDistance(door, point)
-    local best = math.huge
-    for _, part in ipairs(door.parts) do
-        if part.Parent then
-            local localPoint = part.CFrame:PointToObjectSpace(point)
-            local half = part.Size / 2
-            local gap = Vector3.new(
-                math.max(math.abs(localPoint.X) - half.X, 0),
-                math.max(math.abs(localPoint.Y) - half.Y, 0),
-                math.max(math.abs(localPoint.Z) - half.Z, 0)
-            )
-            if gap.Magnitude < best then
-                best = gap.Magnitude
-            end
-        end
-    end
-    return best
-end
-
--- Liga ou desliga o recurso; ao ligar, a porta é lida de novo na próxima passada.
-function Movement.setPassLivre(enabled)
-    local P = Movement.PassLivre
-    Config.Misc.PassLivre = enabled
-    P.RefreshAt = 0
-    P.Door = nil
-    P.Active = false
-    P.Logged = {}
-end
-
-function Movement.sideOf(value)
-    if math.abs(value) <= 0.5 then
-        return 0
-    end
-    return value > 0 and 1 or -1
-end
-
--- true enquanto o noclip automático da porta deve estar ligado (e o Passe livre está ligado).
-function Movement.passLivreInside()
-    local P = Movement.PassLivre
-    if not Config.Misc.PassLivre then
-        P.Active = false
-        return false
-    end
-    local _, _, root = getLiveCharacter(LocalPlayer)
-    if not root then
-        P.Active = false
-        return false
-    end
-    local now = os.clock()
-    if now >= P.RefreshAt then
-        P.RefreshAt = now + P.RefreshInterval
-        local instance = Movement.findPassLivreDoor()
-        P.Door = instance and Movement.measurePassLivreDoor(instance) or nil
-        if not instance then
-            Movement.logPassLivre("porta", "workspace.Map.Doors.PortaVIP não existe agora (longe demais, streaming ou nome diferente).")
-        elseif not P.Door then
-            Movement.logPassLivre("porta", "PortaVIP achada (" .. instance.ClassName .. "), mas sem peças que eu saiba medir.")
-        else
-            local text = string.format("PortaVIP achada (%s), %d peça(s), direção da espessura %s.", P.Door.className, #P.Door.parts, P.Door.normal and "medida" or "NÃO medida")
-            if P.Logged.porta ~= text then
-                Movement.describePassLivreDoor(instance)
-            end
-            Movement.logPassLivre("porta", text)
-        end
-    end
-    local door = P.Door
-    if not door then
-        P.Active = false
-        return false
-    end
-    local position = root.Position
-    local distance = Movement.passLivreDistance(door, position)
-    local side = door.normal and Movement.sideOf((position - door.center):Dot(door.normal)) or 0
-    if not P.Active then
-        if distance <= P.EngageDistance then
-            P.Active, P.Crossed, P.StartSide = true, false, side
-            Movement.passLivreEvent(string.format("encostou na porta (%.1f studs): noclip ligado.", distance))
-        end
-    else
-        if P.StartSide == 0 then
-            P.StartSide = side
-        elseif not P.Crossed and side == -P.StartSide then
-            P.Crossed = true
-        end
-        if P.Crossed and distance > P.EngageDistance then
-            P.Active = false
-            Movement.passLivreEvent("passou pela porta: noclip desligado.")
-        elseif distance > P.ReleaseDistance then
-            P.Active = false
-            Movement.passLivreEvent("afastou da porta sem passar: noclip desligado.")
-        end
-    end
-    return P.Active
-end
-
--- Um erro dentro do Passe livre não pode derrubar o noclip: é impresso uma vez e a porta é ignorada naquele quadro.
-function Movement.passLivreSafe()
-    local ok, result = pcall(Movement.passLivreInside)
-    if not ok then
-        Movement.logPassLivre("erro", "erro no Passe livre: " .. tostring(result))
-        return false
-    end
-    return result
-end
-
--- Relatório do Passe livre para o botão "Diagnóstico" (aba Extras): estado do recurso, da porta e do seu personagem agora.
-function Movement.diagnosePassLivre()
-    local P = Movement.PassLivre
-    local lines = { string.format("PASSE LIVRE: %s | noclip manual: %s", Config.Misc.PassLivre and "ligado" or "DESLIGADO", Config.Player.Noclip and "ligado" or "desligado") }
-    local character, _, root = getLiveCharacter(LocalPlayer)
-    local instance = Movement.findPassLivreDoor()
-    if not instance then
-        lines[#lines + 1] = "porta: workspace.Map.Doors.PortaVIP NÃO existe agora (longe demais, streaming ou nome diferente)."
-    else
-        local door = Movement.measurePassLivreDoor(instance)
-        if not door then
-            lines[#lines + 1] = "porta: achada (" .. instance.ClassName .. "), mas sem peças que eu saiba medir."
-        else
-            local distance = root and Movement.passLivreDistance(door, root.Position)
-            lines[#lines + 1] = string.format("porta: %s com %d peça(s); distância até você: %s studs", instance.ClassName, #door.parts, distance and string.format("%.1f", distance) or "sem personagem")
-        end
-    end
-    local colliding = 0
-    if character then
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") and part.CanCollide then
-                colliding = colliding + 1
-            end
-        end
-    end
-    lines[#lines + 1] = string.format("noclip automático ativo agora: %s | peças suas que ainda colidem: %s (0 = noclip aplicado)", tostring(P.Active), character and tostring(colliding) or "sem personagem")
     return table.concat(lines, "\n")
 end
 
@@ -4233,7 +4107,11 @@ local function restoreNoclip()
 end
 
 local function stepNoclip()
-    if not (Config.Player.Noclip or Movement.passLivreSafe()) then
+    local okDoor, doorError = pcall(Movement.stepPassLivre)
+    if not okDoor then
+        warn("[Aetheris PASSE LIVRE] erro: " .. tostring(doorError))
+    end
+    if not Config.Player.Noclip then
         if next(Movement.NoclipOriginals) ~= nil then
             restoreNoclip()
         end
@@ -4277,6 +4155,7 @@ end
 local function restoreMovement()
     stopFly()
     restoreNoclip()
+    Movement.restorePassLivreDoor()
     if Movement.GravityApplied then
         workspace.Gravity = Movement.OriginalGravity
         Movement.GravityApplied = false
@@ -6692,6 +6571,14 @@ Exercise.StatusLabel = addNote(exercisePage, "")
 -- Aba: Combate ---------------------------------------------------------------------------------------
 
 local combatPage = createTab("Combate", "🎯")
+
+-- Combate fica logo acima de Exercícios na barra lateral: troca só o LayoutOrder dos dois botões (as páginas não mudam).
+do
+    local combatTab, exerciseTab = Tabs["Combate"], Tabs["Exercícios"]
+    if combatTab and exerciseTab then
+        combatTab.button.LayoutOrder, exerciseTab.button.LayoutOrder = exerciseTab.button.LayoutOrder, combatTab.button.LayoutOrder
+    end
+end
 
 addSection(combatPage, "ESP")
 addToggle(combatPage, "Ativar ESP", Config.Esp.Enabled, function(v) Config.Esp.Enabled = v end, function() return Config.Esp.Enabled end)
